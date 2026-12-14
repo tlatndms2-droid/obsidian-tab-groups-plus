@@ -1,4 +1,4 @@
-import { FileView, OpenViewState, Platform, Plugin, TFile, Workspace, WorkspaceLeaf, WorkspaceWindow } from "obsidian";
+import { FileView, OpenViewState, Platform, Plugin, TFile, Workspace, WorkspaceLeaf, WorkspaceWindow, parseLinktext } from "obsidian";
 import { around } from "monkey-around";
 
 /*
@@ -19,30 +19,43 @@ const DIRECTION_LABEL: Record<Direction, string> = {
 	right: "→ 오른쪽에 새 그룹으로 열기",
 };
 /** 키를 누른 채 '클릭'했을 때만 방향을 쓰기 위해, 클릭 뒤 이 시간 안에 열린 경우만 인정한다. */
-const CLICK_WINDOW_MS = 1500;
-/** Ctrl+O 같은 목록 창의 결과 영역. 이 위에 마우스가 있으면 W/A/S/D를 검색창에 입력하지 않는다. */
-const SUGGESTION_AREA = ".prompt-results, .suggestion-container";
+const CLICK_WINDOW_MS = 800;
+/** 키를 뗀 뒤에도 잠깐은 검색창 글자 변경을 되돌린다 (한글 입력이 늦게 확정되는 경우 대비). */
+const INPUT_GUARD_MS = 300;
+/** Ctrl+O(빠른 전환) 창에만 붙이는 표시. 명령 팔레트·자동완성 등 다른 목록은 건드리지 않는다. */
+const QUICK_SWITCHER_CLASS = "vt-quick-switcher";
+const QUICK_SWITCHER_LIST = `.${QUICK_SWITCHER_CLASS} .prompt-results`;
+const QUICK_SWITCHER_INPUT = `.${QUICK_SWITCHER_CLASS} .prompt-input`;
 const SUGGESTION_ITEM = ".suggestion-item";
 
+type Commands = { executeCommand(command: { id: string }, event?: unknown): boolean };
+
 export class AlwaysNewTab {
-	/** 이 기능이 새로 만든 탭. 이미 열린 문서로 이동할 때 이 탭은 닫는다. */
+	/** 이 기능이 방금 만든 탭. 이미 열린 문서로 이동할 때 이 탭은 닫는다. 한 번 쓰면 표시를 지운다. */
 	private freshLeaves = new WeakSet<WorkspaceLeaf>();
-	/** W/A/S/D로 만든 새 그룹의 탭. 이미 열린 문서여도 그대로 하나 더 연다. */
+	/** W/A/S/D로 만든 새 그룹의 탭. 이미 열린 문서여도 그대로 하나 더 연다. 한 번 쓰면 표시를 지운다. */
 	private directionalLeaves = new WeakSet<WorkspaceLeaf>();
+	/** 닫은 탭 → 대신 이동한 탭. 여는 쪽이 닫힌 탭에 스크롤 위치·강조를 보내도 이동한 탭으로 넘긴다. */
+	private redirects = new WeakMap<WorkspaceLeaf, WorkspaceLeaf>();
+	/** 이미 보고 있는 문서 안의 제목 링크 등은 새 탭을 만들지 않고 원래대로 연다. */
+	private bypass = 0;
 	/** 지금 누르고 있는 방향 키 (먼저 누른 순서). */
 	private heldKeys: string[] = [];
 	private lastClickAt = 0;
 	private pointer: { x: number; y: number; target: Element | null; doc: Document } | null = null;
 	private hintEl: HTMLElement | null = null;
 	private markedItem: Element | null = null;
-	private boundWindows = new WeakSet<Window>();
+	/** Ctrl+O 검색창 보호: 방향 키를 누르는 동안 읽기 전용으로 바꾸고, 바뀐 글자는 되돌린다. */
+	private guard: { input: HTMLInputElement; value: string; until: number } | null = null;
+	private windows = new Map<Window, AbortController>();
 
 	constructor(private plugin: Plugin, private isEnabled: () => boolean) {
 		if (!Platform.isDesktop) return;
 		AlwaysNewTab.patch(this);
 		this.bindWindow(window);
-		plugin.registerEvent(plugin.app.workspace.on("window-open", (_win: WorkspaceWindow, win: Window) => this.bindWindow(win)));
-		plugin.register(() => this.clearHeld());
+		const workspace = plugin.app.workspace;
+		plugin.registerEvent(workspace.on("window-open", (_win: WorkspaceWindow, win: Window) => this.bindWindow(win)));
+		plugin.registerEvent(workspace.on("window-close", (_win: WorkspaceWindow, win: Window) => this.unbindWindow(win)));
 	}
 
 	private get enabled() { return Platform.isDesktop && this.isEnabled(); }
@@ -69,22 +82,35 @@ export class AlwaysNewTab {
 			// 빈 탭(새 탭 화면)은 그대로 써도 되므로 원래대로 둔다.
 			canNavigate(old) {
 				return function (this: WorkspaceLeaf) {
-					if (self.enabled && self.isMainLeaf(this) && !self.isEmptyLeaf(this)) return false;
+					if (self.enabled && !self.bypass && self.isMainLeaf(this) && !self.isEmptyLeaf(this)) return false;
 					return old.call(this);
 				};
 			},
 			openFile(old) {
 				return async function (this: WorkspaceLeaf, file: TFile, openState?: OpenViewState) {
-					if (!self.enabled || !(file instanceof TFile)) return old.call(this, file, openState);
-					const existing = self.findOpenLeaf(file, this);
-					// 이미 다른 탭에 열린 문서를 그냥 열면 그 탭으로 이동한다 (W/A/S/D로 만든 그룹은 예외).
-					if (existing && !self.directionalLeaves.has(this) && (self.freshLeaves.has(this) || self.isEmptyLeaf(this))) {
-						if (self.freshLeaves.has(this)) this.detach();
-						await old.call(existing, file, { ...openState, active: true });
-						workspace.setActiveLeaf(existing, { focus: true });
-						return;
+					// 표시는 한 번만 쓴다. 나중에 다른 플러그인이 이 탭에 파일을 열 때는 원래 동작대로.
+					const fresh = self.freshLeaves.delete(this);
+					const directional = self.directionalLeaves.delete(this);
+					if (!self.enabled || directional || !(file instanceof TFile)) return old.call(this, file, openState);
+					const empty = self.isEmptyLeaf(this);
+					const existing = fresh || empty ? self.findOpenLeaf(file, this) : null;
+					if (!existing) return old.call(this, file, openState);
+					// 이미 다른 탭에 열린 문서를 그냥 열면 그 탭으로 이동한다.
+					// 이 기능이 만든 탭, 또는 같은 그룹에 다른 탭이 있는 빈 탭은 닫는다 (빈 그룹 하나만 남은 경우는 둔다).
+					if (fresh || (this.parent?.children?.length ?? 0) > 1) {
+						self.redirects.set(this, existing);
+						this.detach();
 					}
-					return old.call(this, file, openState);
+					// 스크롤 위치·검색어 강조(eState)는 그대로 넘긴다.
+					await old.call(existing, file, { ...openState, active: true });
+					workspace.setActiveLeaf(existing, { focus: true });
+				};
+			},
+			setEphemeralState(old) {
+				return function (this: WorkspaceLeaf, state: unknown) {
+					const target = self.redirects.get(this);
+					if (target) return target.setEphemeralState(state);
+					return old.call(this, state);
 				};
 			},
 		}));
@@ -93,7 +119,7 @@ export class AlwaysNewTab {
 				const old = original as (this: Workspace, ...args: unknown[]) => WorkspaceLeaf;
 				return function (this: Workspace, newLeaf?: unknown, ...rest: unknown[]) {
 					const reusable = newLeaf === undefined || newLeaf === false || newLeaf === true || newLeaf === "tab";
-					if (!self.enabled || !reusable) return old.call(this, newLeaf, ...rest);
+					if (!self.enabled || self.bypass || !reusable) return old.call(this, newLeaf, ...rest);
 					const direction = self.currentDirection();
 					const base = this.getMostRecentLeaf();
 					if (direction && self.isMainLeaf(base)) {
@@ -104,7 +130,15 @@ export class AlwaysNewTab {
 						return leaf;
 					}
 					if (newLeaf) return old.call(this, newLeaf, ...rest);
-					// 새로 만들어진 탭인지 알기 위해, 부르기 전의 탭 목록과 비교한다.
+					// 지금 보고 있는 탭이 빈 탭이면 그대로 쓴다.
+					if (self.isMainLeaf(base) && self.isEmptyLeaf(base)) return base;
+					// 지금 그룹에 새 탭을 만든다. 다른 그룹의 빈 탭으로 가지 않도록 'tab'으로 직접 만든다.
+					if (self.isMainLeaf(base)) {
+						const leaf = old.call(this, "tab");
+						self.freshLeaves.add(leaf);
+						return leaf;
+					}
+					// 본문 탭이 하나도 없을 때: 새로 생긴 탭인지 부르기 전 목록과 비교한다.
 					const before = new Set<WorkspaceLeaf>();
 					this.iterateAllLeaves(leaf => { before.add(leaf); });
 					const leaf = old.call(this, newLeaf, ...rest);
@@ -112,15 +146,56 @@ export class AlwaysNewTab {
 					return leaf;
 				};
 			},
+			openLinkText(original) {
+				const old = original as (this: Workspace, ...args: unknown[]) => Promise<void>;
+				return async function (this: Workspace, linktext: string, sourcePath: string, newLeaf?: unknown, ...rest: unknown[]) {
+					// 지금 보고 있는 문서를 가리키는 링크(같은 문서 안의 제목 링크 등)는 새 탭을 만들지 않는다.
+					if (!self.enabled || newLeaf || self.currentDirection() || !self.pointsToActiveFile(linktext, sourcePath)) {
+						return old.call(this, linktext, sourcePath, newLeaf, ...rest);
+					}
+					self.bypass++;
+					try { return await old.call(this, linktext, sourcePath, newLeaf, ...rest); }
+					finally { self.bypass--; }
+				};
+			},
 		}));
+		// Ctrl+O(빠른 전환)를 열 때만 그 창에 표시를 붙인다.
+		const commands = (self.plugin.app as unknown as { commands?: Commands }).commands;
+		if (commands?.executeCommand) {
+			self.plugin.register(around(commands, {
+				executeCommand(old) {
+					return function (this: Commands, command: { id: string }, ...rest: unknown[]) {
+						const result = old.call(this, command, ...rest);
+						if (command?.id === "switcher:open") {
+							const containers = activeDocument.body.querySelectorAll(".modal-container");
+							containers[containers.length - 1]?.addClass(QUICK_SWITCHER_CLASS);
+						}
+						return result;
+					};
+				},
+			}));
+		}
 	}
 
-	/** 같은 문서를 보여 주는 다른 본문 탭. 같은 그룹 안의 탭, 그다음 최근에 본 탭을 먼저 고른다. */
+	private pointsToActiveFile(linktext: string, sourcePath: string): boolean {
+		const active = this.plugin.app.workspace.getMostRecentLeaf();
+		if (!this.isMainLeaf(active) || !(active.view instanceof FileView) || !active.view.file) return false;
+		const { path } = parseLinktext(linktext);
+		const dest = path ? this.plugin.app.metadataCache.getFirstLinkpathDest(path, sourcePath)?.path : sourcePath;
+		return dest === active.view.file.path;
+	}
+
+	/**
+	 * 같은 문서를 보여 주는 다른 본문 탭.
+	 * 문서를 직접 보여 주는 탭(로컬 그래프 등 다른 화면 제외) > 같은 그룹 > 최근에 본 탭 순으로 고른다.
+	 */
 	private findOpenLeaf(file: TFile, target: WorkspaceLeaf): WorkspaceLeaf | null {
 		let best: WorkspaceLeaf | null = null, bestScore = -Infinity;
 		this.plugin.app.workspace.iterateAllLeaves(leaf => {
 			if (leaf === target || !this.isMainLeaf(leaf)) return;
-			const path = leaf.view instanceof FileView ? leaf.view.file?.path : (leaf.getViewState().state as { file?: unknown } | undefined)?.file;
+			const deferred = (leaf as WorkspaceLeaf & { isDeferred?: boolean }).isDeferred === true;
+			const path = leaf.view instanceof FileView ? leaf.view.file?.path
+				: deferred ? (leaf.getViewState().state as { file?: unknown } | undefined)?.file : undefined;
 			if (path !== file.path) return;
 			const score = (leaf.parent === target.parent ? 1e15 : 0) + ((leaf as WorkspaceLeaf & { activeTime?: number }).activeTime ?? 0);
 			if (score > bestScore) { best = leaf; bestScore = score; }
@@ -129,29 +204,44 @@ export class AlwaysNewTab {
 	}
 
 	private bindWindow(win: Window) {
-		if (this.boundWindows.has(win)) return;
-		this.boundWindows.add(win);
-		const doc = win.document;
-		this.plugin.registerDomEvent(win, "keydown", event => this.onKeyDown(event), { capture: true });
-		this.plugin.registerDomEvent(win, "keyup", event => this.onKeyUp(event), { capture: true });
-		this.plugin.registerDomEvent(win, "blur", () => this.clearHeld());
-		this.plugin.registerDomEvent(doc, "beforeinput", event => {
-			// 목록 위에서 방향 키를 누르는 동안에는 검색창에 글자가 들어가지 않게 한다 (한글 입력 상태 포함).
-			if (this.heldKeys.length && this.pointerOverSuggestions()) event.preventDefault();
-		}, { capture: true });
-		this.plugin.registerDomEvent(doc, "pointermove", event => {
+		if (this.windows.has(win)) return;
+		const controller = new AbortController();
+		this.windows.set(win, controller);
+		const doc = win.document, signal = controller.signal;
+		win.addEventListener("keydown", event => this.onKeyDown(event), { capture: true, signal });
+		win.addEventListener("keyup", event => this.onKeyUp(event), { capture: true, signal });
+		win.addEventListener("blur", () => this.clearHeld(), { signal });
+		// Ctrl+O 검색창 보호: 한글 조합 입력은 키 막기로 안 막히는 경우가 있어, 바뀐 글자를 되돌리고 목록이 바뀌지 않게 한다.
+		doc.addEventListener("beforeinput", event => { if (this.guardActive(event.target)) event.preventDefault(); }, { capture: true, signal });
+		doc.addEventListener("input", event => {
+			if (!this.guardActive(event.target) || !this.guard) return;
+			if (this.guard.input.value !== this.guard.value) this.guard.input.value = this.guard.value;
+			event.stopImmediatePropagation();
+		}, { capture: true, signal });
+		doc.addEventListener("pointermove", event => {
 			this.pointer = { x: event.clientX, y: event.clientY, target: event.target as Element | null, doc };
 			if (this.heldKeys.length) this.updateHint();
-		}, { capture: true, passive: true });
-		this.plugin.registerDomEvent(doc, "pointerdown", () => { this.lastClickAt = Date.now(); }, { capture: true });
+		}, { capture: true, passive: true, signal });
+		doc.addEventListener("pointerdown", () => { this.lastClickAt = Date.now(); }, { capture: true, signal });
 	}
 
-	private pointerOverSuggestions() {
+	private unbindWindow(win: Window) {
+		this.windows.get(win)?.abort();
+		this.windows.delete(win);
+		if (this.pointer?.doc === win.document) this.pointer = null;
+		if (this.hintEl?.ownerDocument === win.document) { this.hintEl.remove(); this.hintEl = null; }
+	}
+
+	private guardActive(target: EventTarget | null) {
+		return !!this.guard && target === this.guard.input && (this.heldKeys.length > 0 || Date.now() < this.guard.until);
+	}
+
+	/** 마우스가 Ctrl+O 창의 결과 목록 위에 있는지. 창이 마우스 아래에 막 열렸을 수도 있어 지금 위치로 다시 확인한다. */
+	private pointerOverQuickSwitcher() {
 		const pointer = this.pointer;
 		if (!pointer) return false;
-		// Ctrl+O 창이 마우스 아래에 막 열린 경우도 있으니, 지금 마우스 아래 요소를 다시 확인한다.
 		pointer.target = pointer.doc.elementFromPoint(pointer.x, pointer.y) ?? pointer.target;
-		return !!pointer.target?.closest(SUGGESTION_AREA);
+		return !!pointer.target?.closest(QUICK_SWITCHER_LIST);
 	}
 
 	private isTyping(event: KeyboardEvent) {
@@ -161,10 +251,19 @@ export class AlwaysNewTab {
 
 	private onKeyDown(event: KeyboardEvent) {
 		if (!this.enabled || !(event.code in KEY_TO_DIRECTION) || event.ctrlKey || event.metaKey || event.altKey) return;
-		const overSuggestions = this.pointerOverSuggestions();
-		// 글을 쓰는 중이면 W/A/S/D는 글자 입력이다. 단, Ctrl+O 같은 목록 위에 마우스가 있으면 방향 키로 쓴다.
-		if (this.isTyping(event) && !overSuggestions) return;
-		if (overSuggestions) event.preventDefault();
+		const overSwitcher = this.pointerOverQuickSwitcher();
+		// 글을 쓰는 중이면 W/A/S/D는 글자 입력이다. 단, Ctrl+O 결과 목록 위에 마우스가 있으면 방향 키로 쓴다.
+		if (this.isTyping(event) && !overSwitcher) return;
+		if (overSwitcher) {
+			event.preventDefault();
+			const input = this.pointer?.doc.querySelector<HTMLInputElement>(QUICK_SWITCHER_INPUT);
+			if (input && this.guard?.input !== input) {
+				this.releaseGuard();
+				// 읽기 전용이면 한글 조합도 시작되지 않는다.
+				this.guard = { input, value: input.value, until: Infinity };
+				input.readOnly = true;
+			}
+		}
 		if (!this.heldKeys.includes(event.code)) this.heldKeys.push(event.code);
 		this.updateHint();
 	}
@@ -173,11 +272,22 @@ export class AlwaysNewTab {
 		const index = this.heldKeys.indexOf(event.code);
 		if (index < 0) return;
 		this.heldKeys.splice(index, 1);
+		if (!this.heldKeys.length) this.releaseGuard();
 		this.updateHint();
+	}
+
+	private releaseGuard() {
+		const guard = this.guard;
+		if (!guard) return;
+		guard.input.readOnly = false;
+		if (guard.input.value !== guard.value) guard.input.value = guard.value;
+		guard.until = Date.now() + INPUT_GUARD_MS;
+		window.setTimeout(() => { if (this.guard === guard && !this.heldKeys.length) this.guard = null; }, INPUT_GUARD_MS);
 	}
 
 	private clearHeld() {
 		this.heldKeys = [];
+		this.releaseGuard();
 		this.updateHint();
 	}
 
@@ -186,7 +296,8 @@ export class AlwaysNewTab {
 		const first = this.heldKeys[0];
 		const direction = first ? KEY_TO_DIRECTION[first] : undefined;
 		const pointer = this.pointer;
-		const item = direction && pointer?.target instanceof Element ? pointer.target.closest(SUGGESTION_ITEM) : null;
+		const item = direction && pointer?.target instanceof Element && pointer.target.closest(QUICK_SWITCHER_LIST)
+			? pointer.target.closest(SUGGESTION_ITEM) : null;
 		if (this.markedItem !== item) {
 			this.markedItem?.removeClass("vt-open-dir-target");
 			item?.addClass("vt-open-dir-target");
@@ -207,5 +318,9 @@ export class AlwaysNewTab {
 
 	dispose() {
 		this.clearHeld();
+		for (const controller of this.windows.values()) controller.abort();
+		this.windows.clear();
+		this.markedItem?.removeClass("vt-open-dir-target");
+		document.querySelectorAll(`.${QUICK_SWITCHER_CLASS}`).forEach(el => el.removeClass(QUICK_SWITCHER_CLASS));
 	}
 }
