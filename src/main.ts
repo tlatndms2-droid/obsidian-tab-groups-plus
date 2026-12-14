@@ -111,7 +111,7 @@ class FocusSettings extends PluginSettingTab {
   new Setting(this.containerEl).setName("Zen 모드에서 비활성 탭 숨기기").addToggle(toggle => toggle.setValue(this.plugin.settings.showActiveTabsInZenMode).onChange(async value => { this.plugin.settings.showActiveTabsInZenMode = value; this.plugin.updateZen(); await this.plugin.saveSettings(); }));
   new Setting(this.containerEl).setName("탭 열기").setHeading();
   new Setting(this.containerEl).setName("항상 새 탭으로 열기").setDesc(Platform.isDesktop
-   ? "파일을 열 때 지금 탭을 바꾸지 않고 새 탭으로 엽니다. 이미 열린 문서는 그 탭으로 이동합니다. W/A/S/D를 누른 채 클릭하면 그 방향(위/왼쪽/아래/오른쪽)에 새 그룹을 만들어 엽니다."
+   ? "파일을 열 때 지금 탭을 바꾸지 않고 새 탭으로 엽니다. 이미 열린 문서는 그 탭으로 이동합니다. Shift+W/A/S/D를 누른 채 클릭하면 그 방향(위/왼쪽/아래/오른쪽)에 새 그룹을 만들어 엽니다."
    : "데스크톱 전용 기능입니다.").addToggle(toggle => toggle.setValue(this.plugin.settings.alwaysOpenInNewTab).setDisabled(!Platform.isDesktop).onChange(async value => { this.plugin.settings.alwaysOpenInNewTab = value; await this.plugin.saveSettings(); }));
  }
 }

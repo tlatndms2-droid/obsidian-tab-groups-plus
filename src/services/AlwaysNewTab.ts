@@ -6,7 +6,7 @@ import { around } from "monkey-around";
  * 옵시디언이 파일을 여는 공통 통로(WorkspaceLeaf.canNavigate, Workspace.getLeaf, WorkspaceLeaf.openFile)를
  * 한 곳에서 바꿔서, 링크·Ctrl+O·파일 탐색기·검색·백링크·캔버스 카드 등 모든 화면에 똑같이 적용한다.
  * - 그냥 클릭: 지금 그룹에 새 탭 (이미 다른 탭에 열린 문서면 그 탭으로 이동)
- * - W/A/S/D를 누른 채 클릭: 그 방향(위/왼쪽/아래/오른쪽)에 새 그룹을 만들어 연다 (이미 열린 문서도 하나 더 연다)
+ * - Shift+W/A/S/D를 누른 채 클릭: 그 방향(위/왼쪽/아래/오른쪽)에 새 그룹을 만들어 연다 (이미 열린 문서도 하나 더 연다)
  * 데스크톱 전용. 설정이 꺼져 있으면 옵시디언 기본 동작 그대로다.
  */
 
@@ -27,13 +27,23 @@ const QUICK_SWITCHER_CLASS = "vt-quick-switcher";
 const QUICK_SWITCHER_LIST = `.${QUICK_SWITCHER_CLASS} .prompt-results`;
 const QUICK_SWITCHER_INPUT = `.${QUICK_SWITCHER_CLASS} .prompt-input`;
 const SUGGESTION_ITEM = ".suggestion-item";
+/**
+ * 글을 쓰는 중에도 Shift+W/A/S/D를 방향 키로 쓰는 '여는 대상'. 마우스가 이 위에 있을 때만 글자 대신 방향으로 쓴다.
+ * (편집 화면의 링크, 파일 탐색기·검색·백링크 항목, 캔버스 카드 제목 등)
+ */
+const OPEN_TARGETS = [
+	"a", ".internal-link", ".cm-hmd-internal-link", ".cm-link", ".cm-url", ".cm-underline", ".internal-embed",
+	".tree-item-self", ".search-result-file-title", ".search-result-file-match", ".canvas-node-label", QUICK_SWITCHER_LIST,
+].join(", ");
+const SHIFT_KEYS = ["ShiftLeft", "ShiftRight"];
+const MOUSE_EVENTS = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"] as const;
 
 type Commands = { executeCommand(command: { id: string }, event?: unknown): boolean };
 
 export class AlwaysNewTab {
 	/** 이 기능이 방금 만든 탭. 이미 열린 문서로 이동할 때 이 탭은 닫는다. 한 번 쓰면 표시를 지운다. */
 	private freshLeaves = new WeakSet<WorkspaceLeaf>();
-	/** W/A/S/D로 만든 새 그룹의 탭. 이미 열린 문서여도 그대로 하나 더 연다. 한 번 쓰면 표시를 지운다. */
+	/** Shift+W/A/S/D로 만든 새 그룹의 탭. 이미 열린 문서여도 그대로 하나 더 연다. 한 번 쓰면 표시를 지운다. */
 	private directionalLeaves = new WeakSet<WorkspaceLeaf>();
 	/** 닫은 탭 → 대신 이동한 탭. 여는 쪽이 닫힌 탭에 스크롤 위치·강조를 보내도 이동한 탭으로 넘긴다. */
 	private redirects = new WeakMap<WorkspaceLeaf, WorkspaceLeaf>();
@@ -223,6 +233,11 @@ export class AlwaysNewTab {
 			if (this.heldKeys.length) this.updateHint();
 		}, { capture: true, passive: true, signal });
 		doc.addEventListener("pointerdown", () => { this.lastClickAt = Date.now(); }, { capture: true, signal });
+		// Shift+W/A/S/D를 누른 채 클릭하면 Shift+클릭의 원래 동작(탐색기 다중 선택, 편집 화면 범위 선택, 캔버스 다중 선택 등)
+		// 대신 '그냥 클릭'으로 바꿔 전달한다. 그러면 그 화면이 평소처럼 파일을 열고, 이 기능이 방향 그룹에 연다.
+		for (const type of MOUSE_EVENTS) {
+			doc.addEventListener(type, event => this.unshiftClick(event), { capture: true, signal });
+		}
 	}
 
 	private unbindWindow(win: Window) {
@@ -236,6 +251,11 @@ export class AlwaysNewTab {
 		return !!this.guard && target === this.guard.input && (this.heldKeys.length > 0 || Date.now() < this.guard.until);
 	}
 
+	private pointerOverOpenTarget() {
+		const target = this.pointer?.target;
+		return !!(target instanceof Element && target.closest(OPEN_TARGETS));
+	}
+
 	/** 마우스가 Ctrl+O 창의 결과 목록 위에 있는지. 창이 마우스 아래에 막 열렸을 수도 있어 지금 위치로 다시 확인한다. */
 	private pointerOverQuickSwitcher() {
 		const pointer = this.pointer;
@@ -244,16 +264,42 @@ export class AlwaysNewTab {
 		return !!pointer.target?.closest(QUICK_SWITCHER_LIST);
 	}
 
+	private unshiftClick(event: MouseEvent) {
+		if (!event.isTrusted || !event.shiftKey || !this.heldKeys.length || !this.enabled || event.button !== 0) return;
+		// pointer 이벤트를 막으면 브라우저가 뒤따르는 mousedown/mouseup을 보내지 않으므로, 전달만 멈추고 기본 동작은 둔다.
+		if (!("pointerId" in event)) event.preventDefault();
+		event.stopImmediatePropagation();
+		const init: PointerEventInit = {
+			bubbles: true, cancelable: true, composed: true, view: event.view, detail: event.detail,
+			screenX: event.screenX, screenY: event.screenY, clientX: event.clientX, clientY: event.clientY,
+			button: event.button, buttons: event.buttons, relatedTarget: event.relatedTarget,
+			shiftKey: false, ctrlKey: false, altKey: false, metaKey: false,
+		};
+		// 팝아웃 창에서도 맞는 창의 이벤트 종류로 만든다.
+		const win = (event.view as typeof window | null) ?? window;
+		const clone = "pointerId" in event
+			? new win.PointerEvent(event.type, { ...init, pointerId: (event as PointerEvent).pointerId, pointerType: (event as PointerEvent).pointerType, isPrimary: (event as PointerEvent).isPrimary })
+			: new win.MouseEvent(event.type, init);
+		event.target?.dispatchEvent(clone);
+	}
+
 	private isTyping(event: KeyboardEvent) {
 		const el = event.target instanceof HTMLElement ? event.target : null;
 		return !!el && (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT");
 	}
 
 	private onKeyDown(event: KeyboardEvent) {
-		if (!this.enabled || !(event.code in KEY_TO_DIRECTION) || event.ctrlKey || event.metaKey || event.altKey) return;
+		if (!this.enabled || !(event.code in KEY_TO_DIRECTION) || !event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
 		const overSwitcher = this.pointerOverQuickSwitcher();
-		// 글을 쓰는 중이면 W/A/S/D는 글자 입력이다. 단, Ctrl+O 결과 목록 위에 마우스가 있으면 방향 키로 쓴다.
-		if (this.isTyping(event) && !overSwitcher) return;
+		const overTarget = overSwitcher || this.pointerOverOpenTarget();
+		// 글을 쓰는 중이면 Shift+W/A/S/D는 대문자·쌍자음 입력이다. 단, 마우스가 링크 같은 '여는 대상' 위에 있으면 방향 키로 쓴다.
+		if (this.isTyping(event) && !overTarget) return;
+		if (this.isTyping(event) && !overSwitcher) {
+			// 편집 화면: 글자가 들어가지 않게 막고, 한글 조합도 시작되지 않도록 입력 칸에서 초점을 잠시 뺀다.
+			event.preventDefault();
+			const focused = event.target instanceof HTMLElement ? event.target : null;
+			focused?.blur();
+		}
 		if (overSwitcher) {
 			event.preventDefault();
 			const input = this.pointer?.doc.querySelector<HTMLInputElement>(QUICK_SWITCHER_INPUT);
@@ -269,6 +315,8 @@ export class AlwaysNewTab {
 	}
 
 	private onKeyUp(event: KeyboardEvent) {
+		// Shift를 먼저 떼면 방향도 끝난다.
+		if (SHIFT_KEYS.includes(event.code)) { if (this.heldKeys.length) this.clearHeld(); return; }
 		const index = this.heldKeys.indexOf(event.code);
 		if (index < 0) return;
 		this.heldKeys.splice(index, 1);
