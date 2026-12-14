@@ -1,8 +1,54 @@
 # Vertical Tabs Custom — current handoff
 
-Updated: 2026-10-06 (Asia/Seoul)
+Updated: 2026-12-14 (Asia/Seoul)
 
-## Latest update — 0.17.7-custom.11
+## 새 세션은 여기부터 읽기
+
+이 문서 하나로 지금까지의 상황을 이어받을 수 있게 정리했어요. 아래 "Previous update" 부분은 예전 기록이에요.
+
+### 작업 규칙 (사용자가 정한 것)
+- 답변·커밋 메시지·코드 주석·PR 설명은 모두 **한국어**. 사용자는 Git/PR에 익숙하지 않으니 용어를 쉽게 풀어서 설명한다.
+- 실제 secondbrain 볼트는 건드리지 않는다. 테스트는 **샌드박스 볼트**에서만 한다.
+- 수정은 항상 **PR**로 올리고, 무엇을 왜 바꿨는지 쉽게 설명한다. `npm run build`가 통과한 상태로만 올린다. 사용자가 샌드박스에서 확인하고 승인하면 main에 머지한다.
+- 설정 데이터(data.json) 형식을 바꿀 때 기존 설정이 깨지지 않게 한다 (새 키는 기본값을 두고, 없으면 기본값으로 읽기).
+- 새 기능은 **꺼진 채로 시작**한다. 기능마다 모바일 지원 여부를 밝힌다 (지금까지 새 기능은 모두 데스크톱 전용).
+- **Esc에 새 동작을 걸지 않는다** (사용자가 싫어함). 팝업은 취소 버튼·바깥 클릭으로 닫는다.
+- 선택지를 물을 때는 짧은 선택 카드/질문으로 묻는다.
+- 테스트 빌드는 `main.js`, `manifest.json`, `styles.css`를 **zip 하나로 묶어서** 준다 (채팅에서 .js 파일은 내려받기가 안 됨). 사용자는 압축을 풀어 샌드박스 볼트의 `.obsidian\plugins\vertical-tabs-custom\`에 덮어쓴다.
+- 버전 태그/릴리스는 태그 push로만 만들어진다(`.github/workflows/release.yml`, 초안 생성). 사용자는 릴리스 기준으로 버전을 본다.
+
+### 현재 상태
+- main = `0.17.7-custom.19` (릴리스 공개됨).
+- **PR #1** (브랜치 `claude/project-thread-mypiaf`, 버전 `0.17.7-custom.20`): 기능 2 '항상 새 탭으로 열기'. 사용자가 샌드박스에서 동작 확인함. **아직 main에 머지 전**이고, 머지 후 `0.17.7-custom.20` 태그/릴리스가 필요하다.
+- 2026-11-02 커밋(custom.15, `57207da`)에서 원본 기능 대부분을 지웠다. 지금 남은 것은 Folding 탭 그룹, Zen 모드, '오른쪽에 새 그룹과 빈 탭 열기' 명령, 그리고 PR #1의 새 탭 열기. 원본(oxdc) 업데이트를 그대로 합치기는 사실상 어렵다.
+- 모바일: Folding·새 그룹·새 탭 열기는 데스크톱 전용(코드에서 `Platform.isDesktop` 확인). Zen은 양쪽. `manifest.json`의 `isDesktopOnly`는 false.
+- README.md(custom.5 기준), NEW_PC_START.md(custom.5 기준)는 최신이 아니다.
+
+### 기능 2 '항상 새 탭으로 열기' (PR #1) 구조
+- 코드: `src/services/AlwaysNewTab.ts`, 스타일 `src/styles/AlwaysNewTab.scss`, 설정 키 `alwaysOpenInNewTab`(기본 false, 설정 화면 '탭 열기' 구역).
+- 화면마다 고치지 않고 옵시디언이 파일을 여는 공통 통로를 바꿨다: `WorkspaceLeaf.canNavigate`, `Workspace.getLeaf`, `WorkspaceLeaf.openFile`, `Workspace.openLinkText`, `WorkspaceLeaf.setEphemeralState`.
+- 그냥 클릭 = 지금 그룹에 새 탭. 이미 다른 탭에 열린 문서면 그 탭으로 이동(스크롤 위치·강조 전달). 지금 보고 있는 문서 안의 제목 링크는 새 탭 없이 이동.
+- **Shift+W/A/S/D를 누른 채 클릭** = 위/왼쪽/아래/오른쪽에 새 그룹을 만들어 연다 (이미 열린 문서도 하나 더). 두 키면 먼저 누른 키. 키를 누르는 동안 마우스 옆에 방향 안내 표시. 키는 `event.code`로 읽어 한글 입력 상태에서도 동작.
+- 편집 화면에서는 마우스가 링크 위에 있을 때만 Shift+W/A/S/D를 방향 키로 받는다 (아니면 대문자·쌍자음 입력).
+- Ctrl+O(빠른 전환) 창: 결과 목록 위에서만 그 글자를 검색창에 넣지 않는다 (검색창을 잠시 읽기 전용으로 바꿔 한글 조합까지 막음). 명령 팔레트·`[[` 자동완성은 건드리지 않는다.
+- 방향 키를 누른 동안의 Shift+클릭은 '그냥 클릭'으로 바꿔 전달한다 (탐색기 다중 선택·범위 선택 대신 열기). Shift만 누른 클릭은 원래대로.
+- 아직 실제 옵시디언에서 꼼꼼히 확인하지 못한 항목: PR #1 설명 맨 아래 확인 목록 참고 (Zen 모드·접힌 그룹 안 탭으로 이동, 검색 결과 스크롤, 한글 입력 상태 등).
+
+### 남은 기능 (모두 데스크톱 전용, 기획 확정)
+1. **새 그룹 만들기**: 그냥 클릭 = 지금 그룹에 빈 탭, Shift+W/A/S/D 누른 채 클릭 = 그 방향 새 그룹 (기능 2와 같은 규칙으로 맞출 것). 키를 누르는 동안 '↑ 위에 만들기' 같은 미리보기. 옆 사이드바 안에서는 메뉴 숨김.
+2. (완료: 항상 새 탭으로 열기)
+3. **web tab**: 그룹 우클릭 메뉴로 지정(여러 개 가능), 전용 아이콘(탭 윤곽+지구본). 웹 뷰어는 web tab에 모여 열림, 여러 개면 팝업으로 선택(Esc 안 씀, 취소 버튼·바깥 클릭). 새 탭 = 코어 웹 뷰어 기본 페이지. md 파일은 가장 최근 쓴 문서 그룹에.
+4. **크롬식 탭 그룹**: Windows 크롬 UX 그대로. 나눠서 개발 — 먼저 색·이름 묶기+접기, 다음 끌어서 넣기/빼기.
+5. **사이트 명령**: 설정에 이름+주소, 사이트별 명령·리본 아이콘(파비콘). 리본은 방향 키를 쓰지 않음(web tab 규칙만). 설정 목록을 끌어서 순서 바꾸기(= 리본 순서).
+- 주의: 디자인 페이지에는 방향 키가 그냥 W/A/S/D로 적혀 있지만, 2026-12-14 사용자 결정으로 **모든 곳에서 Shift+W/A/S/D**로 바뀌었다.
+
+### 함께 보면 좋은 아티팩트 (claude.ai 계정에 저장, 링크로 열기)
+- 디자인 페이지(UI/UX 명세 9쪽, 가장 최신 기획): https://claude.ai/artifact/DVsN4nhhW5jU1sZ8vPB1yX
+- Vertical Tabs 상황판(화이트보드): https://claude.ai/artifact/22rwYr7gQ6WCXSX2FpvAiv
+- 정리 문서(12-14 결정은 미반영): https://claude.ai/artifact/K7dBdoGj7wGsn9tJRGyKdU
+- 프로젝트 지침 보드: https://claude.ai/artifact/86E3jY55B3M7k4ATU4mYis
+
+## Previous update — 0.17.7-custom.11
 
 - Reduced duplicate work when folding or activating a group. Unchanged bar/sidebar attributes and workspace position labels no longer emit unnecessary DOM/store updates. Existing controls and 240ms animation are preserved.
 - Trusted click measurements in an isolated Obsidian 1.14.4 Sandbox with four groups and copied secondbrain Canvas fixtures: expansion apply calls 5 → 2, collapse 2 → 1. Two unchanged apply calls produced zero bar/sidebar mutations. This is a reduction in redundant work, not a proven overall latency fix: matched four-click runs had maximum frame gaps of 90–153ms before and 90–187ms after. Separate plugin-isolation trials indicate additional Canvas plugin interaction costs; those plugins were not modified.
