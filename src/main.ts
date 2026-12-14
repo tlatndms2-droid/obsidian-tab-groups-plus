@@ -39,8 +39,7 @@ export default class FoldingZenPlugin extends Plugin {
   this.ribbon = this.addRibbonIcon("focus", "Toggle zen mode", () => { void this.toggleZen(); });
   this.addSettingTab(new FocusSettings(this.app, this));
   this.registerEvent(this.app.workspace.on("active-leaf-change", leaf => {
-   if (leaf?.getRoot() === this.app.workspace.rootSplit) this.lastMainLeaf = leaf;
-   this.updateZen(); this.updateButtons();
+   this.updateZen(leaf); this.updateButtons();
   }));
   this.registerEvent(this.app.workspace.on("layout-change", () => { this.updateZen(); this.updateButtons(); }));
   this.registerEvent(this.app.workspace.on("file-open", () => this.updateButtons()));
@@ -56,10 +55,11 @@ export default class FoldingZenPlugin extends Plugin {
   this.settings.zenMode = !this.settings.zenMode;
   this.updateZen(); this.updateButtons(); await this.saveSettings();
  }
- updateZen() {
+ updateZen(activated?: WorkspaceLeaf | null) {
   if (this.disposed) return;
   const workspace = this.app.workspace, root = workspace.rootSplit.containerEl;
-  const active = workspace.getMostRecentLeaf();
+  // getMostRecentLeaf는 Zen이 숨긴 그룹의 탭을 건너뛰므로, 방금 활성화된 탭이 있으면 그 탭을 따른다.
+  const active = activated?.getRoot() === workspace.rootSplit ? activated : workspace.getMostRecentLeaf();
   if (active?.getRoot() === workspace.rootSplit) this.lastMainLeaf = active;
   if (!this.lastMainLeaf?.containerEl.isConnected) {
    this.lastMainLeaf = null;
