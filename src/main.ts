@@ -4,10 +4,12 @@ import { registerNativeGroupVisibilityMenu } from "./services/NativeGroupVisibil
 import { openEmptyGroupRight } from "./services/NewGroup";
 import { localStorageService } from "./stores/LocalStorageService";
 import { groupNames } from "./services/GroupNames";
+import { AlwaysNewTab } from "./services/AlwaysNewTab";
 
-interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; }
+interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; }
 export default class FoldingZenPlugin extends Plugin {
- settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false };
+ settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false, alwaysOpenInNewTab: false };
+ alwaysNewTab: AlwaysNewTab | null = null;
  folding: FoldingTabGroups | null = null;
  private buttons = new Map<WorkspaceLeaf, { view: ItemView; element: HTMLElement }>();
  private lastMainLeaf: WorkspaceLeaf | null = null;
@@ -24,6 +26,8 @@ export default class FoldingZenPlugin extends Plugin {
    this.folding = new FoldingTabGroups(this);
    this.folding.setAnimationEnabled(this.settings.foldingAnimation);
    this.register(registerNativeGroupVisibilityMenu(this.app, this.folding));
+   // 항상 새 탭으로 열기: 설정값을 매번 읽으므로 켜고 끄면 바로 적용된다.
+   this.alwaysNewTab = new AlwaysNewTab(this, () => this.settings.alwaysOpenInNewTab);
   }
   this.addCommand({ id: "toggle-zen-mode", name: "Toggle zen mode", callback: () => { void this.toggleZen(); } });
   this.addCommand({ id: "new-group-right", name: "오른쪽에 새 그룹과 빈 탭 열기", checkCallback: checking => {
@@ -89,7 +93,7 @@ export default class FoldingZenPlugin extends Plugin {
   }
  }
  onunload() {
-  this.disposed = true; this.folding?.dispose();
+  this.disposed = true; this.folding?.dispose(); this.alwaysNewTab?.dispose();
   for (const {element} of this.buttons.values()) element.remove();
   for (const el of this.marked) el.classList.remove("vt-zen-path");
   this.app.workspace.rootSplit.containerEl.removeClass("vt-zen-root", "vt-zen-hide-tabs");
@@ -105,5 +109,9 @@ class FocusSettings extends PluginSettingTab {
   new Setting(this.containerEl).setName("탭 그룹 접기·펼치기 애니메이션").setDesc("끄면 너비가 즉시 바뀝니다. 접힌 내용의 화면 계산 제외는 계속 적용됩니다.").addToggle(toggle => toggle.setValue(this.plugin.settings.foldingAnimation).onChange(async value => { this.plugin.settings.foldingAnimation = value; this.plugin.folding?.setAnimationEnabled(value); await this.plugin.saveSettings(); }));
   new Setting(this.containerEl).setName("Zen 모드").setDesc("현재 문서 그룹만 표시합니다. 끄면 기존 그룹 배치로 돌아갑니다.").addToggle(toggle => toggle.setValue(this.plugin.settings.zenMode).onChange(async value => { if (value !== this.plugin.settings.zenMode) await this.plugin.toggleZen(); }));
   new Setting(this.containerEl).setName("Zen 모드에서 비활성 탭 숨기기").addToggle(toggle => toggle.setValue(this.plugin.settings.showActiveTabsInZenMode).onChange(async value => { this.plugin.settings.showActiveTabsInZenMode = value; this.plugin.updateZen(); await this.plugin.saveSettings(); }));
+  new Setting(this.containerEl).setName("탭 열기").setHeading();
+  new Setting(this.containerEl).setName("항상 새 탭으로 열기").setDesc(Platform.isDesktop
+   ? "파일을 열 때 지금 탭을 바꾸지 않고 새 탭으로 엽니다. 이미 열린 문서는 그 탭으로 이동합니다. W/A/S/D를 누른 채 클릭하면 그 방향(위/왼쪽/아래/오른쪽)에 새 그룹을 만들어 엽니다."
+   : "데스크톱 전용 기능입니다.").addToggle(toggle => toggle.setValue(this.plugin.settings.alwaysOpenInNewTab).setDisabled(!Platform.isDesktop).onChange(async value => { this.plugin.settings.alwaysOpenInNewTab = value; await this.plugin.saveSettings(); }));
  }
 }

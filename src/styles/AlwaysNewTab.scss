@@ -1,0 +1,19 @@
+// 항상 새 탭으로 열기: W/A/S/D를 누르는 동안 마우스 옆에 뜨는 방향 미리보기
+.vt-open-dir-hint {
+ position: fixed;
+ z-index: var(--layer-tooltip, 70);
+ pointer-events: none;
+ padding: 4px 10px;
+ border-radius: var(--radius-s, 4px);
+ background: var(--interactive-accent);
+ color: var(--text-on-accent);
+ font-size: var(--font-ui-smaller, 12px);
+ font-weight: 600;
+ white-space: nowrap;
+ box-shadow: var(--shadow-s);
+}
+// Ctrl+O 목록에서 마우스가 올라간 항목 강조
+.suggestion-item.vt-open-dir-target {
+ outline: 2px solid var(--interactive-accent);
+ outline-offset: -2px;
+}
