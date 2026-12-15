@@ -25,6 +25,7 @@ Updated: 2026-12-15 (Asia/Seoul)
 - **PR #6** (브랜치 `claude/close-last-new-tab`, 버전 `0.17.7-custom.22`): '마지막 새 탭을 닫으면 그룹도 닫기'. 사용자가 샌드박스에서 확인해 2026-12-15에 main에 머지(`12019fb`)하고 `0.17.7-custom.22` 태그와 릴리스를 공개했다. 작업 브랜치는 지우지 않고 남겨 두었다.
 - **PR #7** (브랜치 `claude/web-tab`, 버전 `0.17.7-custom.23`): 기능 3 web tab 1단계. 사용자가 샌드박스에서 확인해 2026-12-15에 main에 머지(`24fb432`)하고 `0.17.7-custom.23` 태그와 릴리스를 공개했다. 작업 브랜치는 지우지 않고 남겨 두었다. 2단계(custom.24)는 '새 탭 = 웹 뷰어 기본 페이지', 'web tab 그룹에서 md 열면 가장 최근 문서 그룹에 항상 새 탭'.
 - **PR #8** (브랜치 `claude/web-tab-2`, 버전 `0.17.7-custom.24`): 기능 3 web tab 2단계. 사용자가 샌드박스에서 확인해 2026-12-15에 main에 머지(`b12e53e`)하고 `0.17.7-custom.24` 태그와 릴리스를 공개했다. 작업 브랜치는 지우지 않고 남겨 두었다.
+- **PR (브랜치 `claude/web-tab-prune`, 버전 `0.17.7-custom.25`)**: web tab으로 지정한 그룹을 해제하지 않고 닫으면 그 id가 `webTabGroups`에 남던 문제 수정. 배치를 다 불러온 뒤(layoutReady)와 배치 변경이 1초 멈췄을 때, 본문·팝아웃 창에 없는 그룹 id를 지운다. 사용자 확인 대기 중.
 - 2026-11-02 커밋(custom.15, `57207da`)에서 원본 기능 대부분을 지웠다. 지금 남은 것은 Folding 탭 그룹, Zen 모드, '오른쪽에 새 그룹과 빈 탭 열기' 명령, 그리고 '항상 새 탭으로 열기'. 원본(oxdc) 업데이트를 그대로 합치기는 사실상 어렵다.
 - 모바일: Folding·새 그룹·새 탭 열기는 데스크톱 전용(코드에서 `Platform.isDesktop` 확인). Zen은 양쪽. `manifest.json`의 `isDesktopOnly`는 false.
 - README.md(custom.5 기준), NEW_PC_START.md(custom.5 기준)는 최신이 아니다.

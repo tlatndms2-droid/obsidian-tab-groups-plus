@@ -1,4 +1,4 @@
-import { App, Menu, MenuItem, Modal, Platform, Plugin, ViewState, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, WorkspaceWindow, addIcon, setIcon } from "obsidian";
+import { App, Menu, MenuItem, Modal, Platform, Plugin, ViewState, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, WorkspaceWindow, addIcon, debounce, setIcon } from "obsidian";
 import { around } from "monkey-around";
 import { groupNames } from "./GroupNames";
 import { groupTabDisplay } from "./GroupTabDisplay";
@@ -39,6 +39,11 @@ export class WebTab {
 	private pendingHome = new WeakSet<WorkspaceLeaf>();
 	/** 가장 최근에 쓴 문서 그룹(web tab이 아닌 본문 그룹). web tab 그룹에서 연 파일을 여기로 보낸다. */
 	private lastDocumentGroup: Group | null = null;
+	/**
+	 * 닫힌 그룹의 id를 web tab 목록에서 지운다. 배치를 불러오는 동안에는 그룹이 잠깐 없어 보일 수 있으므로,
+	 * 배치를 다 불러온 뒤(layoutReady)에만, 그리고 배치 변경이 1초 동안 멈췄을 때만 정리한다.
+	 */
+	private pruneClosedGroups = debounce(() => this.pruneNow(), 1000, true);
 	private disposed = false;
 	/** 접힌 막대를 다시 그리게 한다. 막대는 FoldingTabGroups가 만들어서, 지정·색이 바뀌면 이걸로 알린다. */
 	refreshBars?: () => void;
@@ -48,7 +53,7 @@ export class WebTab {
 		addIcon(WEB_TAB_ICON, ICON_SVG);
 		this.patch();
 		const workspace = plugin.app.workspace;
-		plugin.registerEvent(workspace.on("layout-change", () => this.renderBadges()));
+		plugin.registerEvent(workspace.on("layout-change", () => { this.renderBadges(); this.pruneClosedGroups(); }));
 		plugin.register(groupNames.onChange(() => this.renderBadges()));
 		plugin.registerEvent(workspace.on("active-leaf-change", leaf => this.rememberDocumentGroup(leaf)));
 		workspace.onLayoutReady(() => {
@@ -56,6 +61,8 @@ export class WebTab {
 			workspace.iterateAllLeaves(leaf => { this.seenLeaves.add(leaf); });
 			this.rememberDocumentGroup(workspace.getMostRecentLeaf());
 			this.renderBadges();
+			// 예전 버전에서 쌓인 닫힌 그룹 id도 정리한다.
+			this.pruneClosedGroups();
 		});
 	}
 
@@ -117,6 +124,17 @@ export class WebTab {
 			const sub = (item as MenuItem & { setSubmenu(): Menu }).setSubmenu();
 			for (const group of main) sub.addItem(child => child.setTitle(name(group)).setChecked(this.isWebTab(group)).onClick(() => this.toggle(group)));
 		});
+	}
+
+	/** 본문(가운데 + 팝아웃 창)에 남아 있지 않은 그룹 id를 목록에서 지운다. 팝아웃 창을 닫으면 그 안 그룹도 닫힌 것으로 본다. */
+	private pruneNow() {
+		if (this.disposed || !this.plugin.app.workspace.layoutReady) return;
+		const ids = this.settings.webTabGroups;
+		const open = new Set(this.mainGroups().map(group => group.id));
+		const kept = ids.filter(id => open.has(id));
+		if (kept.length === ids.length) return;
+		this.settings.webTabGroups = kept;
+		void this.save();
 	}
 
 	private toggle(group: Group) {
@@ -314,6 +332,7 @@ export class WebTab {
 
 	dispose() {
 		this.disposed = true;
+		this.pruneClosedGroups.cancel();
 		for (const badge of this.badges) badge.remove();
 		this.badges.clear();
 	}
