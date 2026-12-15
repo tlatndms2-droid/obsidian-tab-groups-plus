@@ -1,4 +1,4 @@
-import { App, Menu, MenuItem, Modal, Platform, Plugin, ViewState, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceWindow, addIcon, setIcon } from "obsidian";
+import { App, Menu, MenuItem, Modal, Platform, Plugin, ViewState, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, WorkspaceWindow, addIcon, setIcon } from "obsidian";
 import { around } from "monkey-around";
 import { groupNames } from "./GroupNames";
 import { groupTabDisplay } from "./GroupTabDisplay";
@@ -8,6 +8,8 @@ import { groupTabDisplay } from "./GroupTabDisplay";
  * - 웹 뷰어를 여는 공통 통로(WorkspaceLeaf.setViewState)를 바꿔서, 링크·명령·검색 등 모든 화면에 똑같이 적용한다.
  * - web tab 그룹이 하나면 거기에, 여러 개면 팝업에서 고른 그룹에 연다. 이미 web tab 그룹 안에서 열면 그 그룹에 그대로 연다.
  * - web tab 그룹이 없거나 설정이 꺼져 있으면 옵시디언 기본 동작 그대로다.
+ * - web tab 그룹에 새 탭('+', Ctrl+T 등)을 만들면 웹 뷰어 기본 페이지를 연다.
+ * - web tab 그룹에서 md 같은 파일을 열면 가장 최근에 쓴 문서 그룹에 새 탭으로 연다. 문서 그룹이 없으면 오른쪽에 새 그룹을 만든다.
  * 데스크톱 전용.
  */
 
@@ -24,11 +26,19 @@ const COLOR_VAR = "--vt-web-tab-color";
 /** webTabColor: 막대·표시 색. 빈 문자열이면 테마 강조색을 쓴다. */
 export type WebTabSettings = { webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string };
 type Group = WorkspaceParent & { id: string; tabHeaderContainerEl?: HTMLElement };
+type TabsPrototype = { insertChild(index: number, child: unknown): void };
+type WebViewerPlugin = { enabled?: boolean; instance?: { localOptions?: { homepage?: string } } };
 
 export class WebTab {
 	/** getLeaf가 방금 새로 만든 탭. 웹페이지를 web tab 그룹으로 옮기면 이 탭은 닫는다. 한 번 쓰면 표시를 지운다. */
 	private freshLeaves = new WeakSet<WorkspaceLeaf>();
 	private badges = new Set<HTMLElement>();
+	/** 한 번이라도 본 탭. 처음 보는 탭이 web tab 그룹에 들어오면 새 탭으로 보고 기본 페이지를 연다 (옮겨 온 탭은 제외). */
+	private seenLeaves = new WeakSet<WorkspaceLeaf>();
+	/** 기본 페이지를 열기로 한 새 탭. 그 전에 다른 화면이 열리면(파일 열기 등) 표시를 지운다. */
+	private pendingHome = new WeakSet<WorkspaceLeaf>();
+	/** 가장 최근에 쓴 문서 그룹(web tab이 아닌 본문 그룹). web tab 그룹에서 연 파일을 여기로 보낸다. */
+	private lastDocumentGroup: Group | null = null;
 	private disposed = false;
 	/** 접힌 막대를 다시 그리게 한다. 막대는 FoldingTabGroups가 만들어서, 지정·색이 바뀌면 이걸로 알린다. */
 	refreshBars?: () => void;
@@ -40,7 +50,13 @@ export class WebTab {
 		const workspace = plugin.app.workspace;
 		plugin.registerEvent(workspace.on("layout-change", () => this.renderBadges()));
 		plugin.register(groupNames.onChange(() => this.renderBadges()));
-		workspace.onLayoutReady(() => this.renderBadges());
+		plugin.registerEvent(workspace.on("active-leaf-change", leaf => this.rememberDocumentGroup(leaf)));
+		workspace.onLayoutReady(() => {
+			// 저장된 배치에서 불러온 탭은 새 탭이 아니다.
+			workspace.iterateAllLeaves(leaf => { this.seenLeaves.add(leaf); });
+			this.rememberDocumentGroup(workspace.getMostRecentLeaf());
+			this.renderBadges();
+		});
 	}
 
 	get enabled() { return Platform.isDesktop && this.settings.webTabEnabled && !this.disposed; }
@@ -132,6 +148,10 @@ export class WebTab {
 
 	private webTabGroups() { return this.mainGroups().filter(group => this.isWebTab(group)); }
 
+	private rememberDocumentGroup(leaf: WorkspaceLeaf | null) {
+		if (this.isMainLeaf(leaf) && leaf.parent && !this.isWebTab(leaf.parent)) this.lastDocumentGroup = leaf.parent;
+	}
+
 	private static isDeferred(leaf: WorkspaceLeaf) { return (leaf as WorkspaceLeaf & { isDeferred?: boolean }).isDeferred === true; }
 
 	/** 이 탭에 웹페이지를 열려는 것을 web tab 그룹으로 옮겨야 하는지. */
@@ -141,6 +161,14 @@ export class WebTab {
 		if (!this.isMainLeaf(leaf) || WebTab.isDeferred(leaf) || leaf.view?.getViewType() === WEBVIEWER) return false;
 		if (this.isWebTab(leaf.parent)) return false;
 		return this.webTabGroups().length > 0;
+	}
+
+	/** web tab 그룹의 탭에 파일(md 등)을 열려는 것을 문서 그룹으로 옮겨야 하는지. */
+	private shouldMoveToDocument(leaf: WorkspaceLeaf, viewState: ViewState | undefined) {
+		if (!this.enabled || !viewState || !this.plugin.app.workspace.layoutReady) return false;
+		if (viewState.type === WEBVIEWER || viewState.type === "empty" || typeof (viewState.state as { file?: unknown } | undefined)?.file !== "string") return false;
+		if (!this.isMainLeaf(leaf) || WebTab.isDeferred(leaf)) return false;
+		return !!leaf.parent && this.isWebTab(leaf.parent);
 	}
 
 	private patch() {
@@ -162,8 +190,20 @@ export class WebTab {
 		this.plugin.register(around(WorkspaceLeaf.prototype, {
 			setViewState(old) {
 				return function (this: WorkspaceLeaf, viewState: ViewState, eState?: unknown) {
-					if (!self.shouldRedirect(this, viewState)) return old.call(this, viewState, eState);
-					return self.redirect(this, viewState, eState);
+					if (viewState?.type !== "empty") self.pendingHome.delete(this);
+					if (self.shouldRedirect(this, viewState)) return self.redirect(this, viewState, eState);
+					if (self.shouldMoveToDocument(this, viewState)) return self.moveToDocument(this, viewState, eState);
+					return old.call(this, viewState, eState);
+				};
+			},
+		}));
+		// '+' 버튼과 Ctrl+T는 getLeaf를 거치지 않고 빈 탭을 바로 그룹에 끼워 넣으므로, 끼워 넣는 곳에서 새 탭을 알아챈다.
+		this.plugin.register(around(WorkspaceTabs.prototype as unknown as TabsPrototype, {
+			insertChild(old) {
+				return function (this: TabsPrototype, index: number, child: unknown) {
+					const result = old.call(this, index, child);
+					if (child instanceof WorkspaceLeaf) self.onLeafInserted(this as unknown as Group, child);
+					return result;
 				};
 			},
 		}));
@@ -185,6 +225,49 @@ export class WebTab {
 		const dest = current?.view?.getViewType() === "empty" ? current : this.plugin.app.workspace.createLeafInParent(target as unknown as WorkspaceSplit, target.children.length);
 		if (disposable && source !== dest) source.detach();
 		await dest.setViewState(viewState, eState);
+	}
+
+	private onLeafInserted(group: Group, leaf: WorkspaceLeaf) {
+		const isNew = !this.seenLeaves.has(leaf);
+		this.seenLeaves.add(leaf);
+		if (!isNew || !this.enabled || !this.plugin.app.workspace.layoutReady || !this.isWebTab(group)) return;
+		this.pendingHome.add(leaf);
+		// 파일을 열려고 만든 탭은 끼워 넣은 바로 뒤에 그 화면이 열린다. 그게 없을 때만 기본 페이지를 연다.
+		window.setTimeout(() => { void this.openHomepage(leaf); }, 0);
+	}
+
+	/** 새 탭에 웹 뷰어 기본 페이지를 연다. 기본 페이지가 없으면 빈 페이지(about:blank). */
+	private async openHomepage(leaf: WorkspaceLeaf) {
+		if (!this.pendingHome.delete(leaf) || this.freshLeaves.has(leaf) || !this.enabled) return;
+		if (!leaf.parent || !this.isWebTab(leaf.parent) || leaf.view?.getViewType() !== "empty" || WebTab.isDeferred(leaf)) return;
+		const webviewer = (this.plugin.app as unknown as { internalPlugins?: { plugins?: Record<string, WebViewerPlugin> } }).internalPlugins?.plugins?.[WEBVIEWER];
+		// 코어 웹 뷰어가 꺼져 있으면 새 탭 화면 그대로 둔다.
+		if (!webviewer?.enabled) return;
+		const url = webviewer.instance?.localOptions?.homepage || "about:blank";
+		await leaf.setViewState({ type: WEBVIEWER, state: { url, navigate: true } });
+	}
+
+	/** 지금 남아 있는 문서 그룹 중 가장 최근에 쓴 것. 없으면 null. */
+	private documentGroup(): Group | null {
+		const groups = this.mainGroups().filter(group => !this.isWebTab(group));
+		if (this.lastDocumentGroup && groups.includes(this.lastDocumentGroup)) return this.lastDocumentGroup;
+		const activeTime = (group: Group) => Math.max(0, ...group.children.map(leaf => (leaf as WorkspaceLeaf & { activeTime?: number }).activeTime ?? 0));
+		return groups.sort((a, b) => activeTime(b) - activeTime(a))[0] ?? null;
+	}
+
+	/** web tab 그룹에서 연 파일을 가장 최근 문서 그룹에 새 탭으로 연다. 문서 그룹이 없으면 오른쪽에 새 그룹을 만든다. */
+	private async moveToDocument(source: WorkspaceLeaf, viewState: ViewState, eState?: unknown) {
+		const workspace = this.plugin.app.workspace;
+		const fresh = this.freshLeaves.delete(source);
+		const disposable = fresh || (source.view?.getViewType() === "empty" && (source.parent?.children.length ?? 0) > 1);
+		const target = this.documentGroup();
+		const dest = target
+			? workspace.createLeafInParent(target as unknown as WorkspaceSplit, target.children.length)
+			: workspace.createLeafBySplit(source, "vertical", false);
+		// 보고 있던 웹페이지는 그대로 둔다. 파일을 열려고 새로 만든 탭만 닫는다.
+		if (disposable) source.detach();
+		await dest.setViewState(viewState, eState);
+		if (viewState.active !== false) workspace.setActiveLeaf(dest, { focus: true });
 	}
 
 	/** web tab이 여러 개일 때 어느 그룹에 열지 고른다. 취소하면 null. */
