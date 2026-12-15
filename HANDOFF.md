@@ -48,12 +48,18 @@ Updated: 2026-12-15 (Asia/Seoul)
 2. (완료: 항상 새 탭으로 열기)
 3. (완료: **web tab**, 1단계 PR #7 custom.23, 2단계 PR #8 custom.24) 설정 'web tab 사용'(키 `webTabEnabled`, 기본 false)과 지정한 그룹 id 목록(`webTabGroups`, 기본 [])을 data.json에 둔다. 지정은 접힌 막대 우클릭 메뉴와 탭 줄 ∨ 메뉴 두 곳(사용자 결정, 설정이 켜져 있을 때만 보임). 지정한 그룹 탭 줄 오른쪽에 아이콘과 'web tab · 그룹 이름'(이름 없으면 'web tab'). 접힌 막대에도 아이콘과 'web tab ·'을 붙이고 막대 색을 다르게 한다(사용자 요청). 색은 설정 'web tab 막대 색'(키 `webTabColor`, 기본 빈 값 = 테마 강조색, 되돌리기 버튼 있음). 웹 뷰어 열기(`WorkspaceLeaf.setViewState`의 webviewer)를 가로채 web tab 그룹에 연다. 이미 web tab 그룹 안에서 열면 그대로. 여러 개면 '어느 web tab에서 열까요?' 팝업(↑↓·Enter·취소·바깥 클릭, Esc는 아무 동작 없음, X 버튼 숨김). 열려고 새로 만든 탭은 닫는다. 코드: `src/services/WebTab.ts`, `src/styles/WebTab.scss`. 2단계(custom.24): web tab 그룹에 처음 끼워 넣는 탭('+', Ctrl+T, 새 그룹 만들기)은 웹 뷰어 기본 페이지(코어 웹 뷰어 `localOptions.homepage`, 없으면 about:blank)로 연다. 옮겨 온 탭과 파일을 열려고 만든 탭은 제외(`WorkspaceTabs.insertChild` 가로채기). web tab 그룹에서 파일(md 등)을 열면 가장 최근 문서 그룹에 새 탭으로, 문서 그룹이 없으면 오른쪽에 새 그룹을 만들어 연다. 보던 웹페이지는 남기고, 열려고 만든 탭만 닫는다.
    - 원래 기획: **web tab**: 그룹 우클릭 메뉴로 지정(여러 개 가능), 전용 아이콘(탭 윤곽+지구본). 웹 뷰어는 web tab에 모여 열림, 여러 개면 팝업으로 선택(Esc 안 씀, 취소 버튼·바깥 클릭). 새 탭 = 코어 웹 뷰어 기본 페이지. md 파일은 가장 최근 쓴 문서 그룹에.
-4. **크롬식 탭 그룹**: Windows 크롬 UX 그대로. 나눠서 개발 — 먼저 색·이름 묶기+접기, 다음 끌어서 넣기/빼기.
+4. **크롬식 탭 그룹(묶음)**: Windows 크롬 UX 그대로. 설정 스위치 없음, 데이터 `tabBundles`, 데스크톱 전용.
+   - ①단계 초안(custom.26, PR #10, 브랜치 `claude/tab-bundle`)은 머지하지 않음. 디자인 8쪽만 보고 만들어 크롬의 여러 탭 고르기 등을 놓쳐서, 2026-12-15 크롬 동작을 다시 조사(크롬 도움말·Chromium 코드·사용자 녹화)하고 디자인 8쪽을 다시 쓰고 9쪽을 보탰다. 조사 보고서·비교표: 공유 노트 폴더의 `chrome-tab-groups-research.md`.
+   - 사용자 결정(12-15): 이름표 우클릭 = 이름·색·버튼 한 창 / 묶인 탭에서 연 링크·파일 = 같은 묶음 안 / 묶인 탭에서 Ctrl+T = 탭 줄 맨 끝(묶음 없음) / 닫은 묶음 다시 열기 = 나중 단계 / '새 창으로 이동' = 뺌 / 단축키 = 명령만, 기본 키 없음 / 이름표 미리보기 = 나중 단계.
+   - 색: 크롬 순서 파랑·보라·분홍·빨강·주황·노랑·초록·청록·회색, 새 묶음 색 = 이 순서에서 가장 적게 쓴 첫 색(Chromium `GetNextColor`). ①초안은 회색부터라 고쳐야 함.
+   - 단계: ① 다시 정리(버그 2개 + Ctrl·Shift 여러 탭 고르기 + 크롬식 메뉴·한 창 + 색 규칙 + 새 탭 위치 + 명령 2개) → ② 끌기(넣기·빼기·이름표로 통째 옮기기, ①초안의 '떼면 다시 모으기'는 크롬과 반대라 바꿈) → ③ 닫은 묶음 다시 열기·삭제, 미리보기, 키보드 명령.
+   - ①초안에서 찾은 버그: 이름표에 `-webkit-app-region: no-drag`가 없어 실제 마우스 클릭·우클릭이 안 됨 / 보고 있는 묶인 탭의 색 줄이 옵시디언 스타일에 덮임.
+   - 정하지 않은 것(제안): 묶음 밖 탭에서 Ctrl+T는 옵시디언 기본 그대로.
 5. **지정 사이트 명령어화** (예전 이름 '사이트 명령', 12-15 사용자가 이름 바꿈): 설정에 이름+주소, 사이트별 명령·리본 아이콘(파비콘). 리본은 방향 키를 쓰지 않음(web tab 규칙만). 설정 목록을 끌어서 순서 바꾸기(= 리본 순서).
 - 주의: 디자인 페이지에는 방향 키가 그냥 W/A/S/D로 적혀 있지만, 2026-12-14 사용자 결정으로 **모든 곳에서 Alt+W/A/S/D**로 바뀌었다.
 
 ### 함께 보면 좋은 아티팩트 (claude.ai 계정에 저장, 링크로 열기)
-- 디자인 페이지(UI/UX 명세 10쪽, 가장 최신 기획, 12-15 custom.25 반영. 5쪽 = 마지막 새 탭 닫기, 6·7쪽 = web tab): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
+- 디자인 페이지(UI/UX 명세 11쪽, 가장 최신 기획, 12-15 custom.25 반영. 5쪽 = 마지막 새 탭 닫기, 6·7쪽 = web tab, 8·9쪽 = 크롬식 탭 묶음(12-15 크롬 조사 반영)): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
 - Vertical Tabs 상황판(화이트보드): https://claude.ai/artifact/JmV8HRAUbWPTUfxS915GTr
 - 정리 문서(12-14 이후 결정은 미반영, 예전 기록): https://claude.ai/artifact/K7dBdoGj7wGsn9tJRGyKdU
 - 프로젝트 지침 보드: https://claude.ai/artifact/UYeuYaUDnz6hCaZipYBEx1
