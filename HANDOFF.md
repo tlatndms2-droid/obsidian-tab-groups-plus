@@ -1,6 +1,6 @@
 # Vertical Tabs Custom — current handoff
 
-Updated: 2026-12-14 (Asia/Seoul)
+Updated: 2026-12-15 (Asia/Seoul)
 
 ## 새 세션은 여기부터 읽기
 
@@ -18,9 +18,9 @@ Updated: 2026-12-14 (Asia/Seoul)
 - 버전 태그/릴리스는 태그 push로만 만들어진다(`.github/workflows/release.yml`, 초안 생성). 사용자는 릴리스 기준으로 버전을 본다.
 
 ### 현재 상태
-- main = `0.17.7-custom.19` (릴리스 공개됨).
-- **PR #1** (브랜치 `claude/project-thread-mypiaf`, 버전 `0.17.7-custom.20`): 기능 2 '항상 새 탭으로 열기'. 사용자가 샌드박스에서 동작 확인함. **아직 main에 머지 전**이고, 머지 후 `0.17.7-custom.20` 태그/릴리스가 필요하다.
-- 2026-11-02 커밋(custom.15, `57207da`)에서 원본 기능 대부분을 지웠다. 지금 남은 것은 Folding 탭 그룹, Zen 모드, '오른쪽에 새 그룹과 빈 탭 열기' 명령, 그리고 PR #1의 새 탭 열기. 원본(oxdc) 업데이트를 그대로 합치기는 사실상 어렵다.
+- main = `0.17.7-custom.20` (릴리스 공개됨, 2026-12-15).
+- **PR #1** (기능 2 '항상 새 탭으로 열기'): 사용자가 샌드박스에서 확인·승인해 2026-12-15에 main에 머지(`ad3bee7`)하고 `0.17.7-custom.20` 태그와 릴리스를 공개했다. 작업 브랜치 `claude/project-thread-mypiaf`는 지우지 않고 남겨 두었다.
+- 2026-11-02 커밋(custom.15, `57207da`)에서 원본 기능 대부분을 지웠다. 지금 남은 것은 Folding 탭 그룹, Zen 모드, '오른쪽에 새 그룹과 빈 탭 열기' 명령, 그리고 '항상 새 탭으로 열기'. 원본(oxdc) 업데이트를 그대로 합치기는 사실상 어렵다.
 - 모바일: Folding·새 그룹·새 탭 열기는 데스크톱 전용(코드에서 `Platform.isDesktop` 확인). Zen은 양쪽. `manifest.json`의 `isDesktopOnly`는 false.
 - README.md(custom.5 기준), NEW_PC_START.md(custom.5 기준)는 최신이 아니다.
 
