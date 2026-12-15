@@ -1,7 +1,7 @@
 import { ItemView, Platform, Plugin, PluginSettingTab, Setting, WorkspaceLeaf } from "obsidian";
 import { FoldingTabGroups } from "./services/FoldingTabGroups";
 import { registerNativeGroupVisibilityMenu } from "./services/NativeGroupVisibilityMenu";
-import { openEmptyGroupRight } from "./services/NewGroup";
+import { DIRECTION_NAME, Direction, openEmptyGroup } from "./services/NewGroup";
 import { localStorageService } from "./stores/LocalStorageService";
 import { groupNames } from "./services/GroupNames";
 import { AlwaysNewTab } from "./services/AlwaysNewTab";
@@ -30,12 +30,15 @@ export default class FoldingZenPlugin extends Plugin {
    this.alwaysNewTab = new AlwaysNewTab(this, () => this.settings.alwaysOpenInNewTab);
   }
   this.addCommand({ id: "toggle-zen-mode", name: "Toggle zen mode", callback: () => { void this.toggleZen(); } });
-  this.addCommand({ id: "new-group-right", name: "오른쪽에 새 그룹과 빈 탭 열기", checkCallback: checking => {
-   const leaf = this.app.workspace.getMostRecentLeaf();
-   if (!leaf || !Platform.isDesktop || leaf.getRoot() === this.app.workspace.leftSplit || leaf.getRoot() === this.app.workspace.rightSplit) return false;
-   if (!checking) void openEmptyGroupRight(this.app, leaf);
-   return true;
-  }});
+  // '오른쪽'은 예전 명령 id(new-group-right)를 그대로 써서, 걸어 둔 단축키가 이어지게 한다.
+  for (const direction of ["up", "down", "left", "right"] as Direction[]) {
+   this.addCommand({ id: `new-group-${direction}`, name: `새 그룹 만들기: ${DIRECTION_NAME[direction]}`, checkCallback: checking => {
+    const leaf = this.app.workspace.getMostRecentLeaf();
+    if (!leaf || !Platform.isDesktop || leaf.getRoot() === this.app.workspace.leftSplit || leaf.getRoot() === this.app.workspace.rightSplit) return false;
+    if (!checking) void openEmptyGroup(this.app, leaf, direction);
+    return true;
+   }});
+  }
   this.ribbon = this.addRibbonIcon("focus", "Toggle zen mode", () => { void this.toggleZen(); });
   this.addSettingTab(new FocusSettings(this.app, this));
   this.registerEvent(this.app.workspace.on("active-leaf-change", leaf => {
