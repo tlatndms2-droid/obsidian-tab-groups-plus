@@ -49,13 +49,13 @@ Updated: 2026-12-15 (Asia/Seoul)
 3. (완료: **web tab**, 1단계 PR #7 custom.23, 2단계 PR #8 custom.24) 설정 'web tab 사용'(키 `webTabEnabled`, 기본 false)과 지정한 그룹 id 목록(`webTabGroups`, 기본 [])을 data.json에 둔다. 지정은 접힌 막대 우클릭 메뉴와 탭 줄 ∨ 메뉴 두 곳(사용자 결정, 설정이 켜져 있을 때만 보임). 지정한 그룹 탭 줄 오른쪽에 아이콘과 'web tab · 그룹 이름'(이름 없으면 'web tab'). 접힌 막대에도 아이콘과 'web tab ·'을 붙이고 막대 색을 다르게 한다(사용자 요청). 색은 설정 'web tab 막대 색'(키 `webTabColor`, 기본 빈 값 = 테마 강조색, 되돌리기 버튼 있음). 웹 뷰어 열기(`WorkspaceLeaf.setViewState`의 webviewer)를 가로채 web tab 그룹에 연다. 이미 web tab 그룹 안에서 열면 그대로. 여러 개면 '어느 web tab에서 열까요?' 팝업(↑↓·Enter·취소·바깥 클릭, Esc는 아무 동작 없음, X 버튼 숨김). 열려고 새로 만든 탭은 닫는다. 코드: `src/services/WebTab.ts`, `src/styles/WebTab.scss`. 2단계(custom.24): web tab 그룹에 처음 끼워 넣는 탭('+', Ctrl+T, 새 그룹 만들기)은 웹 뷰어 기본 페이지(코어 웹 뷰어 `localOptions.homepage`, 없으면 about:blank)로 연다. 옮겨 온 탭과 파일을 열려고 만든 탭은 제외(`WorkspaceTabs.insertChild` 가로채기). web tab 그룹에서 파일(md 등)을 열면 가장 최근 문서 그룹에 새 탭으로, 문서 그룹이 없으면 오른쪽에 새 그룹을 만들어 연다. 보던 웹페이지는 남기고, 열려고 만든 탭만 닫는다.
    - 원래 기획: **web tab**: 그룹 우클릭 메뉴로 지정(여러 개 가능), 전용 아이콘(탭 윤곽+지구본). 웹 뷰어는 web tab에 모여 열림, 여러 개면 팝업으로 선택(Esc 안 씀, 취소 버튼·바깥 클릭). 새 탭 = 코어 웹 뷰어 기본 페이지. md 파일은 가장 최근 쓴 문서 그룹에.
 4. **크롬식 탭 그룹**: Windows 크롬 UX 그대로. 나눠서 개발 — 먼저 색·이름 묶기+접기, 다음 끌어서 넣기/빼기.
-5. **사이트 명령**: 설정에 이름+주소, 사이트별 명령·리본 아이콘(파비콘). 리본은 방향 키를 쓰지 않음(web tab 규칙만). 설정 목록을 끌어서 순서 바꾸기(= 리본 순서).
+5. **지정 사이트 명령어화** (예전 이름 '사이트 명령', 12-15 사용자가 이름 바꿈): 설정에 이름+주소, 사이트별 명령·리본 아이콘(파비콘). 리본은 방향 키를 쓰지 않음(web tab 규칙만). 설정 목록을 끌어서 순서 바꾸기(= 리본 순서).
 - 주의: 디자인 페이지에는 방향 키가 그냥 W/A/S/D로 적혀 있지만, 2026-12-14 사용자 결정으로 **모든 곳에서 Alt+W/A/S/D**로 바뀌었다.
 
 ### 함께 보면 좋은 아티팩트 (claude.ai 계정에 저장, 링크로 열기)
-- 디자인 페이지(UI/UX 명세 10쪽, 가장 최신 기획, 12-15 custom.21 반영, 10쪽 = 다음 계획 '마지막 새 탭 닫기'): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
+- 디자인 페이지(UI/UX 명세 10쪽, 가장 최신 기획, 12-15 custom.25 반영. 5쪽 = 마지막 새 탭 닫기, 6·7쪽 = web tab): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
 - Vertical Tabs 상황판(화이트보드): https://claude.ai/artifact/JmV8HRAUbWPTUfxS915GTr
-- 정리 문서(12-14 결정은 미반영): https://claude.ai/artifact/K7dBdoGj7wGsn9tJRGyKdU
+- 정리 문서(12-14 이후 결정은 미반영, 예전 기록): https://claude.ai/artifact/K7dBdoGj7wGsn9tJRGyKdU
 - 프로젝트 지침 보드: https://claude.ai/artifact/UYeuYaUDnz6hCaZipYBEx1
 - 아티팩트 모음(위 링크들을 한곳에 모은 페이지): https://claude.ai/artifact/2F2Bd5KoRpPHkyA9x8nHwD
 - 같은 이름의 예전 복사본(디자인 DVsN…, 상황판 22rw…, 지침 86E3…)은 쓰지 않는다.
