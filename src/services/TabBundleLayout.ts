@@ -2,17 +2,19 @@
  * 크롬식 탭 묶음의 순서 계산. 옵시디언 객체 없이 탭 id 목록만 다뤄서 테스트할 수 있게 따로 둔다.
  */
 
-/** 크롬과 같은 9가지 색. 순서는 크롬의 색 고르기 순서다. */
-export const BUNDLE_COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"] as const;
+/** 크롬과 같은 9가지 색. 순서는 크롬의 색 고르기 창 순서이자 새 묶음 색을 고르는 순서다 (Chromium GetColorOrdering). */
+export const BUNDLE_COLORS = ["blue", "purple", "pink", "red", "orange", "yellow", "green", "cyan", "grey"] as const;
 export type BundleColor = typeof BUNDLE_COLORS[number];
 
 export function isBundleColor(value: unknown): value is BundleColor {
 	return typeof value === "string" && (BUNDLE_COLORS as readonly string[]).includes(value);
 }
 
-/** 새 묶음 색: 아직 안 쓴 첫 색. 모두 쓰고 있으면 묶음 수에 맞춰 돌아가며 고른다. */
+/** 새 묶음 색: 위 순서에서 가장 적게 쓴 색 중 첫 색 (Chromium GetNextColor). 처음은 파랑. */
 export function nextBundleColor(used: readonly string[]): BundleColor {
-	return BUNDLE_COLORS.find(color => !used.includes(color)) ?? BUNDLE_COLORS[used.length % BUNDLE_COLORS.length]!;
+	const count = (color: BundleColor) => used.filter(other => other === color).length;
+	const fewest = Math.min(...BUNDLE_COLORS.map(count));
+	return BUNDLE_COLORS.find(color => count(color) === fewest)!;
 }
 
 /**
@@ -38,10 +40,41 @@ export function contiguousOrder(ids: readonly string[], members: ReadonlySet<str
 	return [...outside.slice(0, before), ...inside, ...outside.slice(before)];
 }
 
-/** 묶음을 접을 때 옮겨 갈 탭: 크롬처럼 묶음 뒤의 첫 탭, 없으면 묶음 앞의 가장 가까운 탭. 없으면 -1. */
-export function nearestOutside(ids: readonly string[], members: ReadonlySet<string>, from: number): number {
-	for (let index = from + 1; index < ids.length; index++) if (!members.has(ids[index]!)) return index;
-	for (let index = from - 1; index >= 0; index--) if (!members.has(ids[index]!)) return index;
+/** 고른 탭들을 그중 맨 앞 탭 자리에 탭 줄 순서대로 모은 순서 (여러 탭을 한 번에 묶을 때). */
+export function gatherOrder(ids: readonly string[], targets: ReadonlySet<string>): string[] {
+	const first = ids.findIndex(id => targets.has(id));
+	if (first < 0) return [...ids];
+	const rest = ids.filter(id => !targets.has(id));
+	const before = ids.slice(0, first).filter(id => !targets.has(id)).length;
+	return [...rest.slice(0, before), ...ids.filter(id => targets.has(id)), ...rest.slice(before)];
+}
+
+/** moving 탭들을 빼서 after 탭 바로 뒤에 순서대로 넣은 순서. after가 없으면 맨 끝에 넣는다. */
+export function placeAfter(ids: readonly string[], moving: readonly string[], after?: string): string[] {
+	const set = new Set(moving);
+	const rest = ids.filter(id => !set.has(id));
+	const index = after === undefined ? -1 : rest.indexOf(after);
+	const at = index < 0 ? rest.length : index + 1;
+	return [...rest.slice(0, at), ...moving.filter(id => ids.includes(id)), ...rest.slice(at)];
+}
+
+/** Shift+클릭 범위: 기준 탭부터 클릭한 탭까지 (둘 다 포함). 기준 탭이 없으면 클릭한 탭만. */
+export function rangeBetween(ids: readonly string[], anchor: string, to: string): string[] {
+	const a = ids.indexOf(anchor);
+	const b = ids.indexOf(to);
+	if (b < 0) return [];
+	if (a < 0) return [to];
+	return ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+}
+
+/**
+ * 묶음을 접을 때 옮겨 갈 탭: 크롬처럼 묶음 뒤의 첫 탭, 없으면 묶음 앞의 가장 가까운 탭. 없으면 -1.
+ * skip에 든 탭(다른 접힌 묶음의 숨은 탭)은 건너뛴다.
+ */
+export function nearestOutside(ids: readonly string[], members: ReadonlySet<string>, from: number, skip: ReadonlySet<string> = new Set()): number {
+	const usable = (id: string) => !members.has(id) && !skip.has(id);
+	for (let index = from + 1; index < ids.length; index++) if (usable(ids[index]!)) return index;
+	for (let index = from - 1; index >= 0; index--) if (usable(ids[index]!)) return index;
 	return -1;
 }
 

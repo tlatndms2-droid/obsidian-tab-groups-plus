@@ -130,7 +130,7 @@ function parseTabBundles(value: unknown): TabBundleData[] {
   if (!item || typeof item.id !== "string" || !Array.isArray(item.leaves)) continue;
   const leaves = item.leaves.filter((id: unknown): id is string => typeof id === "string");
   if (!leaves.length) continue;
-  bundles.push({ id: item.id, name: typeof item.name === "string" ? item.name : "", color: isBundleColor(item.color) ? item.color : "grey", collapsed: item.collapsed === true, leaves });
+  bundles.push({ id: item.id, name: typeof item.name === "string" ? item.name : "", color: isBundleColor(item.color) ? item.color : "blue", collapsed: item.collapsed === true, leaves });
  }
  return bundles;
 }
