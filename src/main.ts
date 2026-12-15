@@ -1,15 +1,17 @@
-import { ItemView, Platform, Plugin, PluginSettingTab, Setting, WorkspaceLeaf } from "obsidian";
+import { ItemView, Platform, Plugin, PluginSettingTab, Setting, WorkspaceLeaf, setIcon } from "obsidian";
 import { FoldingTabGroups } from "./services/FoldingTabGroups";
 import { registerNativeGroupVisibilityMenu } from "./services/NativeGroupVisibilityMenu";
 import { DIRECTION_NAME, Direction, openEmptyGroup } from "./services/NewGroup";
 import { localStorageService } from "./stores/LocalStorageService";
 import { groupNames } from "./services/GroupNames";
 import { AlwaysNewTab } from "./services/AlwaysNewTab";
+import { WEB_TAB_ICON, WebTab } from "./services/WebTab";
 
-interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; }
+interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; webTabEnabled: boolean; webTabGroups: string[]; }
 export default class FoldingZenPlugin extends Plugin {
- settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false, alwaysOpenInNewTab: false };
+ settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false, alwaysOpenInNewTab: false, webTabEnabled: false, webTabGroups: [] };
  alwaysNewTab: AlwaysNewTab | null = null;
+ webTab: WebTab | null = null;
  folding: FoldingTabGroups | null = null;
  private buttons = new Map<WorkspaceLeaf, { view: ItemView; element: HTMLElement }>();
  private lastMainLeaf: WorkspaceLeaf | null = null;
@@ -19,13 +21,18 @@ export default class FoldingZenPlugin extends Plugin {
  async onload() {
   const saved = await this.loadData();
   for (const key of Object.keys(this.settings) as (keyof Settings)[]) {
-   if (typeof saved?.[key] === "boolean") this.settings[key] = saved[key];
+   if (typeof saved?.[key] === "boolean") (this.settings as unknown as Record<string, unknown>)[key] = saved[key];
   }
+  // web tab으로 지정한 그룹 id 목록. 예전 data.json에는 없으므로 빈 목록이 기본값이다.
+  const savedGroups: unknown = (saved as { webTabGroups?: unknown } | null)?.webTabGroups;
+  if (Array.isArray(savedGroups)) this.settings.webTabGroups = savedGroups.filter((id: unknown): id is string => typeof id === "string");
   localStorageService.init(this.app); groupNames.load();
   if (Platform.isDesktop) {
    this.folding = new FoldingTabGroups(this);
    this.folding.setAnimationEnabled(this.settings.foldingAnimation);
-   this.register(registerNativeGroupVisibilityMenu(this.app, this.folding));
+   this.webTab = new WebTab(this, this.settings, () => this.saveSettings());
+   this.folding.webTab = this.webTab;
+   this.register(registerNativeGroupVisibilityMenu(this.app, this.folding, this.webTab));
    // 항상 새 탭으로 열기: 설정값을 매번 읽으므로 켜고 끄면 바로 적용된다.
    this.alwaysNewTab = new AlwaysNewTab(this, () => this.settings.alwaysOpenInNewTab);
   }
@@ -96,7 +103,7 @@ export default class FoldingZenPlugin extends Plugin {
   }
  }
  onunload() {
-  this.disposed = true; this.folding?.dispose(); this.alwaysNewTab?.dispose();
+  this.disposed = true; this.folding?.dispose(); this.alwaysNewTab?.dispose(); this.webTab?.dispose();
   for (const {element} of this.buttons.values()) element.remove();
   for (const el of this.marked) el.classList.remove("vt-zen-path");
   this.app.workspace.rootSplit.containerEl.removeClass("vt-zen-root", "vt-zen-hide-tabs");
@@ -116,5 +123,10 @@ class FocusSettings extends PluginSettingTab {
   new Setting(this.containerEl).setName("항상 새 탭으로 열기").setDesc(Platform.isDesktop
    ? "파일을 열 때 지금 탭을 바꾸지 않고 새 탭으로 엽니다. 이미 열린 문서는 그 탭으로 이동합니다. Alt+W/A/S/D를 누른 채 클릭하면 그 방향(위/왼쪽/아래/오른쪽)에 새 그룹을 만들어 엽니다."
    : "데스크톱 전용 기능입니다.").addToggle(toggle => toggle.setValue(this.plugin.settings.alwaysOpenInNewTab).setDisabled(!Platform.isDesktop).onChange(async value => { this.plugin.settings.alwaysOpenInNewTab = value; await this.plugin.saveSettings(); }));
+  const webTabHeading = new Setting(this.containerEl).setName("web tab").setHeading();
+  setIcon(webTabHeading.nameEl.createSpan({ cls: "vt-web-tab-setting-icon" }), WEB_TAB_ICON);
+  new Setting(this.containerEl).setName("web tab 사용").setDesc(Platform.isDesktop
+   ? "웹페이지를 web tab으로 지정한 그룹에 모읍니다. 그룹 메뉴(접힌 막대 우클릭, 탭 줄 ∨ 메뉴)에서 'web tab으로 지정'을 누르세요. 여러 그룹을 지정하면 열 때 고르는 창이 뜹니다."
+   : "데스크톱 전용 기능입니다.").addToggle(toggle => toggle.setValue(this.plugin.settings.webTabEnabled).setDisabled(!this.plugin.webTab).onChange(async value => { await this.plugin.webTab?.setEnabled(value); }));
  }
 }

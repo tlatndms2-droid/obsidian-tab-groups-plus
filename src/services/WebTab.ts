@@ -1,0 +1,248 @@
+import { App, Menu, MenuItem, Modal, Platform, Plugin, ViewState, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceWindow, addIcon, setIcon } from "obsidian";
+import { around } from "monkey-around";
+import { groupNames } from "./GroupNames";
+import { groupTabDisplay } from "./GroupTabDisplay";
+
+/*
+ * web tab: 사용자가 지정한 그룹(여러 개 가능)에 웹 뷰어 웹페이지를 모아 연다.
+ * - 웹 뷰어를 여는 공통 통로(WorkspaceLeaf.setViewState)를 바꿔서, 링크·명령·검색 등 모든 화면에 똑같이 적용한다.
+ * - web tab 그룹이 하나면 거기에, 여러 개면 팝업에서 고른 그룹에 연다. 이미 web tab 그룹 안에서 열면 그 그룹에 그대로 연다.
+ * - web tab 그룹이 없거나 설정이 꺼져 있으면 옵시디언 기본 동작 그대로다.
+ * 데스크톱 전용.
+ */
+
+export const WEB_TAB_ICON = "vt-web-tab";
+// 디자인 7쪽: 브라우저 탭 윤곽 안에 지구본. 원본은 24 크기라 옵시디언 아이콘 크기(100)로 키운다.
+// 선 굵기는 지정하지 않아 옵시디언 아이콘 굵기 설정을 그대로 따른다.
+const ICON_SVG = `<g transform="scale(4.1667)" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20.5c1.6 0 2.2-1 2.2-2.6V7a3 3 0 0 1 3-3h9.6a3 3 0 0 1 3 3v10.9c0 1.6.6 2.6 2.2 2.6"/><circle cx="12" cy="13" r="4.3"/><path d="M7.7 13h8.6M12 8.7a6.5 6.5 0 0 1 0 8.6a6.5 6.5 0 0 1 0-8.6"/></g>`;
+const WEBVIEWER = "webviewer";
+const BADGE_CLASS = "vt-web-tab-badge";
+
+export type WebTabSettings = { webTabEnabled: boolean; webTabGroups: string[] };
+type Group = WorkspaceParent & { id: string; tabHeaderContainerEl?: HTMLElement };
+
+export class WebTab {
+	/** getLeaf가 방금 새로 만든 탭. 웹페이지를 web tab 그룹으로 옮기면 이 탭은 닫는다. 한 번 쓰면 표시를 지운다. */
+	private freshLeaves = new WeakSet<WorkspaceLeaf>();
+	private badges = new Set<HTMLElement>();
+	private disposed = false;
+
+	constructor(private plugin: Plugin, private settings: WebTabSettings, private save: () => Promise<void>) {
+		if (!Platform.isDesktop) return;
+		addIcon(WEB_TAB_ICON, ICON_SVG);
+		this.patch();
+		const workspace = plugin.app.workspace;
+		plugin.registerEvent(workspace.on("layout-change", () => this.renderBadges()));
+		plugin.register(groupNames.onChange(() => this.renderBadges()));
+		workspace.onLayoutReady(() => this.renderBadges());
+	}
+
+	get enabled() { return Platform.isDesktop && this.settings.webTabEnabled && !this.disposed; }
+
+	setEnabled(enabled: boolean) {
+		this.settings.webTabEnabled = enabled;
+		this.renderBadges();
+		return this.save();
+	}
+
+	isWebTab(group: Group) { return this.settings.webTabGroups.includes(group.id); }
+
+	/** 그룹 메뉴(접힌 막대 우클릭, 탭 줄 ∨)에 'web tab으로 지정' / 'web tab 해제'를 넣는다. 설정이 꺼져 있으면 넣지 않는다. */
+	addMenuItem(menu: Menu, groups: WorkspaceParent[], name: (group: WorkspaceParent) => string, section?: string) {
+		const main = (groups as Group[]).filter(group => this.isMainGroup(group));
+		if (!this.enabled || !main.length) return;
+		menu.addItem(item => {
+			if (section) item.setSection(section);
+			item.setIcon(WEB_TAB_ICON);
+			if (main.length === 1) {
+				const group = main[0]!;
+				item.setTitle(this.isWebTab(group) ? "web tab 해제" : "web tab으로 지정").onClick(() => this.toggle(group));
+				return;
+			}
+			item.setTitle("web tab 지정·해제");
+			const sub = (item as MenuItem & { setSubmenu(): Menu }).setSubmenu();
+			for (const group of main) sub.addItem(child => child.setTitle(name(group)).setChecked(this.isWebTab(group)).onClick(() => this.toggle(group)));
+		});
+	}
+
+	private toggle(group: Group) {
+		const ids = this.settings.webTabGroups;
+		this.settings.webTabGroups = ids.includes(group.id) ? ids.filter(id => id !== group.id) : [...ids, group.id];
+		this.renderBadges();
+		void this.save();
+	}
+
+	/** 본문 영역(가운데 + 팝아웃 창)의 탭인지. 양쪽 사이드바와 호버 미리보기는 건드리지 않는다. */
+	private isMainLeaf(leaf: WorkspaceLeaf | null | undefined): leaf is WorkspaceLeaf {
+		if (!leaf) return false;
+		const root = leaf.getRoot();
+		return root === this.plugin.app.workspace.rootSplit || root instanceof WorkspaceWindow;
+	}
+
+	private isMainGroup(group: Group) {
+		const leaf = group.children?.[0];
+		return this.isMainLeaf(leaf);
+	}
+
+	private mainGroups(): Group[] {
+		const groups = new Set<Group>();
+		this.plugin.app.workspace.iterateAllLeaves(leaf => {
+			if (this.isMainLeaf(leaf) && leaf.parent) groups.add(leaf.parent);
+		});
+		return [...groups];
+	}
+
+	private webTabGroups() { return this.mainGroups().filter(group => this.isWebTab(group)); }
+
+	private static isDeferred(leaf: WorkspaceLeaf) { return (leaf as WorkspaceLeaf & { isDeferred?: boolean }).isDeferred === true; }
+
+	/** 이 탭에 웹페이지를 열려는 것을 web tab 그룹으로 옮겨야 하는지. */
+	private shouldRedirect(leaf: WorkspaceLeaf, viewState: ViewState | undefined) {
+		if (!this.enabled || viewState?.type !== WEBVIEWER || !this.plugin.app.workspace.layoutReady) return false;
+		// 이미 웹페이지를 보여 주는 탭(페이지 안에서 이동)과 아직 불러오지 않은 탭은 그대로 둔다.
+		if (!this.isMainLeaf(leaf) || WebTab.isDeferred(leaf) || leaf.view?.getViewType() === WEBVIEWER) return false;
+		if (this.isWebTab(leaf.parent)) return false;
+		return this.webTabGroups().length > 0;
+	}
+
+	private patch() {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- 원래 함수 안의 this(탭·작업 공간)와 이 기능을 함께 써야 한다.
+		const self = this;
+		this.plugin.register(around(Workspace.prototype, {
+			getLeaf(original) {
+				const old = original as (this: Workspace, ...args: unknown[]) => WorkspaceLeaf;
+				return function (this: Workspace, ...args: unknown[]) {
+					if (!self.enabled || !self.settings.webTabGroups.length) return old.apply(this, args);
+					const before = new Set<WorkspaceLeaf>();
+					this.iterateAllLeaves(leaf => { before.add(leaf); });
+					const leaf = old.apply(this, args);
+					if (leaf && !before.has(leaf)) self.freshLeaves.add(leaf);
+					return leaf;
+				};
+			},
+		}));
+		this.plugin.register(around(WorkspaceLeaf.prototype, {
+			setViewState(old) {
+				return function (this: WorkspaceLeaf, viewState: ViewState, eState?: unknown) {
+					if (!self.shouldRedirect(this, viewState)) return old.call(this, viewState, eState);
+					return self.redirect(this, viewState, eState);
+				};
+			},
+		}));
+	}
+
+	/** 웹페이지를 web tab 그룹에 연다. 이 웹페이지를 열려고 만든 탭은 닫는다. */
+	private async redirect(source: WorkspaceLeaf, viewState: ViewState, eState?: unknown) {
+		const fresh = this.freshLeaves.delete(source);
+		const groups = this.webTabGroups();
+		const target = groups.length === 1 ? groups[0]! : await this.choose(groups);
+		// 같은 그룹에 다른 탭이 있는 빈 탭도 닫는다 (빈 그룹 하나만 남은 경우는 둔다).
+		const disposable = fresh || (source.view?.getViewType() === "empty" && (source.parent?.children.length ?? 0) > 1);
+		if (!target || !target.children.length) {
+			// 팝업에서 취소하면 열지 않는다. 열려고 새로 만든 탭만 치운다.
+			if (fresh) source.detach();
+			return;
+		}
+		const current = WebTab.selectedLeaf(target);
+		const dest = current?.view?.getViewType() === "empty" ? current : this.plugin.app.workspace.createLeafInParent(target as unknown as WorkspaceSplit, target.children.length);
+		if (disposable && source !== dest) source.detach();
+		await dest.setViewState(viewState, eState);
+	}
+
+	/** web tab이 여러 개일 때 어느 그룹에 열지 고른다. 취소하면 null. */
+	private choose(groups: Group[]): Promise<Group | null> {
+		return new Promise(resolve => new ChooseWebTab(this.plugin.app, activeDocument, groups, group => this.groupName(group) || groupTabDisplay(WebTab.selectedLeaf(group)).title, resolve).open());
+	}
+
+	private groupName(group: Group) { return groupNames.get(group.id) ?? ""; }
+
+	private static selectedLeaf(group: Group) {
+		return group.children[(group).currentTab ?? 0];
+	}
+
+	/** web tab 그룹의 탭 줄 오른쪽에 아이콘과 'web tab · 그룹 이름'을 붙인다. */
+	renderBadges() {
+		if (this.disposed) return;
+		const wanted = new Map<HTMLElement, Group>();
+		if (this.enabled) {
+			for (const group of this.webTabGroups()) {
+				const header = group.tabHeaderContainerEl;
+				if (header) wanted.set(header, group);
+			}
+		}
+		for (const badge of this.badges) {
+			if (!badge.isConnected || !wanted.has(badge.parentElement!)) { badge.remove(); this.badges.delete(badge); }
+		}
+		for (const [header, group] of wanted) {
+			let badge = header.querySelector<HTMLElement>(`:scope > .${BADGE_CLASS}`);
+			if (!badge) {
+				badge = header.ownerDocument.win.createDiv({ cls: BADGE_CLASS });
+				setIcon(badge.createSpan({ cls: "vt-web-tab-badge-icon" }), WEB_TAB_ICON);
+				badge.createSpan({ cls: "vt-web-tab-badge-text" });
+				header.insertBefore(badge, header.querySelector(":scope > .workspace-tab-header-tab-list"));
+				this.badges.add(badge);
+			}
+			const name = this.groupName(group);
+			const text = name ? `web tab · ${name}` : "web tab";
+			const textEl = badge.querySelector(".vt-web-tab-badge-text")!;
+			if (textEl.textContent !== text) textEl.textContent = text;
+		}
+	}
+
+	dispose() {
+		this.disposed = true;
+		for (const badge of this.badges) badge.remove();
+		this.badges.clear();
+	}
+}
+
+/** '어느 web tab에서 열까요?' 팝업. 취소 버튼과 바깥 클릭으로 닫고, Esc는 쓰지 않는다. */
+class ChooseWebTab extends Modal {
+	private index = 0;
+	private rows: HTMLElement[] = [];
+	private picked = false;
+
+	constructor(app: App, private owner: Document, private groups: Group[], private name: (group: Group) => string, private done: (group: Group | null) => void) { super(app); }
+
+	onOpen() {
+		this.owner.body.appendChild(this.containerEl);
+		this.modalEl.addClass("vt-web-tab-chooser");
+		const title = this.titleEl.createSpan({ cls: "vt-web-tab-chooser-title" });
+		setIcon(title.createSpan({ cls: "vt-web-tab-chooser-icon" }), WEB_TAB_ICON);
+		title.createSpan({ text: "어느 web tab에서 열까요?" });
+		this.groups.forEach((group, index) => {
+			const row = this.contentEl.createDiv({ cls: "vt-web-tab-choice" });
+			row.createSpan({ text: this.name(group) });
+			row.createSpan({ cls: "vt-web-tab-choice-count", text: `탭 ${group.children.length}개` });
+			row.addEventListener("mouseenter", () => this.select(index));
+			row.addEventListener("click", () => this.pick(index));
+			this.rows.push(row);
+		});
+		const footer = this.contentEl.createDiv({ cls: "vt-web-tab-chooser-footer" });
+		footer.createSpan({ text: "↑↓ 이동 · Enter 열기" });
+		footer.createEl("button", { text: "취소" }).addEventListener("click", () => this.close());
+		this.scope.register([], "ArrowDown", () => { this.select(this.index + 1); return false; });
+		this.scope.register([], "ArrowUp", () => { this.select(this.index - 1); return false; });
+		this.scope.register([], "Enter", () => { this.pick(this.index); return false; });
+		this.select(0);
+	}
+
+	/** Esc에는 새 동작을 걸지 않는다 (사용자 규칙). 기본 '닫기'도 하지 않는다. */
+	onEscapeKey() { /* 아무것도 하지 않는다 */ }
+
+	private select(index: number) {
+		this.index = (index + this.rows.length) % this.rows.length;
+		this.rows.forEach((row, i) => row.toggleClass("is-selected", i === this.index));
+	}
+
+	private pick(index: number) {
+		this.picked = true;
+		this.done(this.groups[index] ?? null);
+		this.close();
+	}
+
+	onClose() {
+		if (!this.picked) this.done(null);
+		this.contentEl.empty();
+	}
+}
