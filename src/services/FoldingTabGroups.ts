@@ -79,10 +79,12 @@ export class FoldingTabGroups {
 		const keepLastLeaf = (leaf: WorkspaceLeaf) => this.enabled && !this.disposed && !this.quitting && !this.closingGroup &&
 			leaf.parent?.children.length === 1 && this.bundles.some(bundle => bundle.groups.some(group => group.id === leaf.parent.id));
 		const refreshNameAfterDetach = () => { if (this.enabled) this.schedule(); };
+		const closeGroupWithLastNewTab = (leaf: WorkspaceLeaf) => this.closeGroupWithLastNewTab(leaf);
 		this.cleanup.push(around(WorkspaceLeaf.prototype, {
 			detach(old) {
 				return function (this: WorkspaceLeaf) {
 					if (keepLastLeaf(this)) {
+						if (closeGroupWithLastNewTab(this)) return;
 						// Reuse the last native leaf so the group's identity, name and position survive.
 						if (this.view.getViewType() !== "empty") void this.setViewState({ type: "empty", state: {} }).then(refreshNameAfterDetach);
 						return;
@@ -433,6 +435,20 @@ export class FoldingTabGroups {
 		const source = active && bundle.groups.some(group => group.id === active.parent?.id)
 			? active : this.leaf(bundle) ?? bundle.groups[0]?.children[0] as unknown as WorkspaceLeaf | undefined;
 		if (source) void openEmptyGroup(this.plugin.app, source, direction);
+	}
+	/**
+	 * 그룹에 남은 마지막 '새 탭'을 닫으면 막대 우클릭 '그룹 닫기'처럼 그룹째 닫는다.
+	 * 같은 창에 그룹이 하나뿐이면 옵시디언 기본처럼 빈 그룹을 남기려고 닫지 않는다.
+	 */
+	private closeGroupWithLastNewTab(leaf: WorkspaceLeaf): boolean {
+		if (leaf.view.getViewType() !== "empty") return false;
+		const group = this.bundles.flatMap(bundle => bundle.groups).find(item => item.id === leaf.parent?.id);
+		const root = this.bundles.find(bundle => bundle.groups.includes(group as Node))?.root;
+		if (!group || !root) return false;
+		const groupsInWindow = this.bundles.filter(bundle => bundle.root === root).flatMap(bundle => bundle.groups);
+		if (groupsInWindow.length < 2) return false;
+		this.closeGroups([group]);
+		return true;
 	}
 	private closeGroups(groups: Node[]) {
 		this.closingGroup = true;
