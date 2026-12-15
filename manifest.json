@@ -1,7 +1,7 @@
 {
 	"id": "vertical-tabs-custom",
 	"name": "Vertical Tabs Custom",
-	"version": "0.17.7-custom.20",
+	"version": "0.17.7-custom.21",
 	"minAppVersion": "1.8.7",
 	"description": "Folding tab groups and Zen focus, with right-side empty groups.",
 	"author": "oxdc",
