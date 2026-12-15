@@ -6,12 +6,15 @@ import { localStorageService } from "./stores/LocalStorageService";
 import { groupNames } from "./services/GroupNames";
 import { AlwaysNewTab } from "./services/AlwaysNewTab";
 import { WEB_TAB_ICON, WebTab } from "./services/WebTab";
+import { TabBundle, TabBundleData } from "./services/TabBundle";
+import { isBundleColor } from "./services/TabBundleLayout";
 
-interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string; }
+interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string; tabBundles: TabBundleData[]; }
 export default class FoldingZenPlugin extends Plugin {
- settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false, alwaysOpenInNewTab: false, webTabEnabled: false, webTabGroups: [], webTabColor: "" };
+ settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false, alwaysOpenInNewTab: false, webTabEnabled: false, webTabGroups: [], webTabColor: "", tabBundles: [] };
  alwaysNewTab: AlwaysNewTab | null = null;
  webTab: WebTab | null = null;
+ tabBundle: TabBundle | null = null;
  folding: FoldingTabGroups | null = null;
  private buttons = new Map<WorkspaceLeaf, { view: ItemView; element: HTMLElement }>();
  private lastMainLeaf: WorkspaceLeaf | null = null;
@@ -29,6 +32,8 @@ export default class FoldingZenPlugin extends Plugin {
   // web tab 막대 색. 예전 data.json에는 없으므로 빈 값(테마 강조색)이 기본값이다.
   const savedColor: unknown = (saved as { webTabColor?: unknown } | null)?.webTabColor;
   if (typeof savedColor === "string" && /^#[0-9a-f]{6}$/i.test(savedColor)) this.settings.webTabColor = savedColor;
+  // 크롬식 탭 묶음. 예전 data.json에는 없으므로 빈 목록이 기본값이다. 모양이 맞지 않는 항목은 버린다.
+  this.settings.tabBundles = parseTabBundles((saved as { tabBundles?: unknown } | null)?.tabBundles);
   localStorageService.init(this.app); groupNames.load();
   if (Platform.isDesktop) {
    this.folding = new FoldingTabGroups(this);
@@ -42,6 +47,7 @@ export default class FoldingZenPlugin extends Plugin {
    this.register(registerNativeGroupVisibilityMenu(this.app, this.folding, this.webTab));
    // 항상 새 탭으로 열기: 설정값을 매번 읽으므로 켜고 끄면 바로 적용된다.
    this.alwaysNewTab = new AlwaysNewTab(this, () => this.settings.alwaysOpenInNewTab);
+   this.tabBundle = new TabBundle(this, this.settings, () => this.saveSettings());
   }
   this.addCommand({ id: "toggle-zen-mode", name: "Toggle zen mode", callback: () => { void this.toggleZen(); } });
   // '오른쪽'은 예전 명령 id(new-group-right)를 그대로 써서, 걸어 둔 단축키가 이어지게 한다.
@@ -110,12 +116,23 @@ export default class FoldingZenPlugin extends Plugin {
   }
  }
  onunload() {
-  this.disposed = true; this.folding?.dispose(); this.alwaysNewTab?.dispose(); this.webTab?.dispose();
+  this.disposed = true; this.folding?.dispose(); this.alwaysNewTab?.dispose(); this.webTab?.dispose(); this.tabBundle?.dispose();
   for (const {element} of this.buttons.values()) element.remove();
   for (const el of this.marked) el.classList.remove("vt-zen-path");
   this.app.workspace.rootSplit.containerEl.removeClass("vt-zen-root", "vt-zen-hide-tabs");
   this.app.workspace.requestResize();
  }
+}
+function parseTabBundles(value: unknown): TabBundleData[] {
+ if (!Array.isArray(value)) return [];
+ const bundles: TabBundleData[] = [];
+ for (const item of value as Partial<TabBundleData>[]) {
+  if (!item || typeof item.id !== "string" || !Array.isArray(item.leaves)) continue;
+  const leaves = item.leaves.filter((id: unknown): id is string => typeof id === "string");
+  if (!leaves.length) continue;
+  bundles.push({ id: item.id, name: typeof item.name === "string" ? item.name : "", color: isBundleColor(item.color) ? item.color : "grey", collapsed: item.collapsed === true, leaves });
+ }
+ return bundles;
 }
 // 색 고르기 칸은 실제 색 값이 필요하다. 테마 강조색을 쓰는 중(빈 값)일 때는 옵시디언 기본 강조색을 보여 준다.
 const DEFAULT_PICKER_COLOR = "#7f6df2";
