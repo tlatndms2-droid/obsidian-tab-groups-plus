@@ -5,6 +5,7 @@ import { around } from "monkey-around";
 import { foldingRoots, foldingWidths } from "./FoldingLayout";
 import { BarDirectionKeys, Direction, addNewGroupItem, openEmptyGroup } from "./NewGroup";
 import { groupTabDisplay } from "./GroupTabDisplay";
+import type { WebTab } from "./WebTab";
 
 type Node = Omit<WorkspaceParent, "children" | "type"> & {
 	type: string;
@@ -63,6 +64,8 @@ export class FoldingTabGroups {
 	private sidebarToggle?: HTMLButtonElement;
 	private cancelResize?: () => void;
 	private barKeys?: BarDirectionKeys;
+	/** web tab 지정 메뉴를 막대 우클릭 메뉴에 넣으려고 main에서 넘겨준다. */
+	webTab?: WebTab;
 
 	constructor(private plugin: Plugin) {
 		if (Platform.isMobile) return;
@@ -186,7 +189,10 @@ export class FoldingTabGroups {
 				bundle.webObserver.observe(header, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["src"] });
 			}
 		}
+		this.webTab?.decorateBar(bundle.bar, bundle.groups as unknown as WorkspaceParent[]);
 	}
+	/** web tab 지정·색이 바뀌었을 때 막대 표시만 다시 그린다. */
+	updateBars() { for (const bundle of this.bundles) this.updateBar(bundle); }
 	private state(bundle: Bundle): FoldState { return this.states[bundle.key] ??= { collapsed: false }; }
 	private clearUI() {
 		this.cancelResize?.();
@@ -427,6 +433,10 @@ export class FoldingTabGroups {
 				sub.addItem(child => child.setTitle("전체 그룹").setIcon("x").onClick(() => this.closeGroups(bundle.groups)));
 			}
 		});
+		if (this.webTab?.enabled) {
+			menu.addSeparator();
+			this.webTab.addMenuItem(menu, bundle.groups as unknown as WorkspaceParent[], group => this.name(group as unknown as Node));
+		}
 		menu.showAtMouseEvent(event);
 	}
 	/** 이 막대 묶음에서 지금(또는 마지막으로) 쓰는 탭을 기준으로 새 그룹이나 빈 탭을 만든다. */

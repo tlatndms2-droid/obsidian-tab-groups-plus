@@ -1,0 +1,70 @@
+// web tab: 탭 줄 오른쪽의 아이콘과 'web tab · 그룹 이름' (디자인 6·7쪽)
+.vt-web-tab-badge {
+ display: flex;
+ align-items: center;
+ gap: 4px;
+ align-self: center;
+ flex: none;
+ padding: 0 6px;
+ color: var(--vt-web-tab-color, var(--text-accent));
+ font-size: var(--font-ui-smaller, 11px);
+ white-space: nowrap;
+ .vt-web-tab-badge-icon { display: flex; --icon-size: 13px; }
+}
+
+.vt-web-tab-setting-icon {
+ display: inline-flex;
+ margin-left: 6px;
+ vertical-align: middle;
+ color: var(--text-accent);
+ --icon-size: 16px;
+}
+
+// '어느 web tab에서 열까요?' 팝업. 닫기는 '취소'와 바깥 클릭만 쓰므로 X 버튼은 숨긴다.
+.vt-web-tab-chooser {
+ width: 320px;
+ .modal-close-button, > .modal-header-button { display: none; }
+ .vt-web-tab-chooser-title { display: flex; align-items: center; gap: 8px; font-size: var(--font-ui-medium); }
+ .vt-web-tab-chooser-icon { display: flex; color: var(--text-accent); }
+ .vt-web-tab-choice {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: var(--radius-s, 4px);
+  cursor: var(--cursor);
+  &.is-selected { background: var(--background-modifier-hover); }
+ }
+ .vt-web-tab-choice-count { color: var(--text-muted); }
+ .vt-web-tab-chooser-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller, 11px);
+ }
+}
+
+// web tab 그룹의 접힌 막대: 다른 막대와 색을 다르게 하고, 'web tab ·' 표시를 붙인다. 색은 설정에서 바꾼다.
+.vt-fold-node > .vt-fold-bar.vt-web-tab-bar {
+ --vt-web-tab-bar-color: var(--vt-web-tab-color, var(--text-accent));
+ background: color-mix(in srgb, var(--vt-web-tab-bar-color) 16%, var(--background-secondary));
+ color: var(--vt-web-tab-bar-color);
+ border-right-color: color-mix(in srgb, var(--vt-web-tab-bar-color) 45%, var(--background-modifier-border));
+ &:hover { background: color-mix(in srgb, var(--vt-web-tab-bar-color) 26%, var(--background-secondary)); }
+ &.is-active {
+  background: color-mix(in srgb, var(--vt-web-tab-bar-color) 12%, var(--background-primary));
+  box-shadow: inset 2px 0 var(--vt-web-tab-bar-color);
+ }
+ .vt-fold-web-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  // 뒤따르는 그룹 이름과 한 줄처럼 읽히게 막대의 기본 간격을 줄인다.
+  margin-bottom: -10px;
+  .vt-fold-web-tab-icon { display: flex; --icon-size: 14px; }
+  .vt-fold-web-tab-text { writing-mode: vertical-rl; text-orientation: sideways; white-space: nowrap; }
+ }
+}

@@ -1,6 +1,7 @@
-import { App, Menu, MenuItem, MenuPositionDef } from "obsidian";
+import { App, Menu, MenuItem, MenuPositionDef, WorkspaceParent } from "obsidian";
 import { around } from "monkey-around";
 import type { FoldingTabGroups } from "./FoldingTabGroups";
+import type { WebTab } from "./WebTab";
 
 
 function isTabListMenu(menu: Menu) {
@@ -11,9 +12,11 @@ function isTabListMenu(menu: Menu) {
 	);
 }
 
-export function registerNativeGroupVisibilityMenu(app: App, folding: FoldingTabGroups | null = null) {
+export function registerNativeGroupVisibilityMenu(app: App, folding: FoldingTabGroups | null = null, webTab: WebTab | null = null) {
 	const insertedMenus = new WeakSet<Menu>();
 	let invokingDocument: Document | undefined;
+	/** ∨ 버튼을 누른 탭 그룹의 화면 요소. web tab 지정 메뉴가 어느 그룹 것인지 알려고 기록한다. */
+	let invokingGroupEl: Element | null = null;
 	const bound = new Map<Document, EventListener>();
 	const bindDocuments = () => {
 		const docs = [app.workspace.containerEl.ownerDocument, ...(app.workspace.floatingSplit?.children ?? []).map(root => root.containerEl.ownerDocument)];
@@ -21,7 +24,10 @@ export function registerNativeGroupVisibilityMenu(app: App, folding: FoldingTabG
 			if (bound.has(doc)) continue;
 			const capture: EventListener = event => {
 				const target = event.target as Element | null;
-				if (target?.closest?.(".workspace-tab-header-tab-list:not(.vt-mission-control-toggle-button)")) invokingDocument = doc;
+				if (target?.closest?.(".workspace-tab-header-tab-list:not(.vt-mission-control-toggle-button)")) {
+					invokingDocument = doc;
+					invokingGroupEl = target.closest(".workspace-tabs");
+				}
 			};
 			doc.addEventListener("mousedown", capture, true);
 			bound.set(doc, capture);
@@ -34,6 +40,13 @@ export function registerNativeGroupVisibilityMenu(app: App, folding: FoldingTabG
 		if (insertedMenus.has(menu) || !isTabListMenu(menu)) return;
 		insertedMenus.add(menu);
 		if (folding) menu.addItem(item => item.setSection("close").setTitle("Folding Tab Group Mode").setChecked(folding.enabled).onClick(() => folding.setEnabled(!folding.enabled)));
+		const groupEl = invokingGroupEl;
+		invokingGroupEl = null;
+		if (webTab && groupEl) {
+			let group: WorkspaceParent | undefined;
+			app.workspace.iterateAllLeaves(leaf => { if (!group && leaf.parent?.containerEl === groupEl) group = leaf.parent; });
+			if (group) webTab.addMenuItem(menu, [group], () => "", "close");
+		}
 	};
 
 	const unpatch = around(Menu.prototype, {
