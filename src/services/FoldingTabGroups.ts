@@ -3,7 +3,7 @@ import { DEFAULT_GROUP_TITLE, groupNames } from "./GroupNames";
 import { localStorageService } from "src/stores/LocalStorageService";
 import { around } from "monkey-around";
 import { foldingRoots, foldingWidths } from "./FoldingLayout";
-import { addNewGroupItem, openEmptyGroup } from "./NewGroup";
+import { BarDirectionKeys, Direction, addNewGroupItem, openEmptyGroup } from "./NewGroup";
 import { groupTabDisplay } from "./GroupTabDisplay";
 
 type Node = Omit<WorkspaceParent, "children" | "type"> & {
@@ -62,6 +62,7 @@ export class FoldingTabGroups {
 	private closingGroup = false;
 	private sidebarToggle?: HTMLButtonElement;
 	private cancelResize?: () => void;
+	private barKeys?: BarDirectionKeys;
 
 	constructor(private plugin: Plugin) {
 		if (Platform.isMobile) return;
@@ -72,6 +73,8 @@ export class FoldingTabGroups {
 				if (value && typeof value.collapsed === "boolean") this.states[key] = value;
 			}
 		}
+		const barKeys = this.barKeys = new BarDirectionKeys(plugin);
+		this.cleanup.push(() => barKeys.dispose());
 		const workspace = plugin.app.workspace;
 		const keepLastLeaf = (leaf: WorkspaceLeaf) => this.enabled && !this.disposed && !this.quitting && !this.closingGroup &&
 			leaf.parent?.children.length === 1 && this.bundles.some(bundle => bundle.groups.some(group => group.id === leaf.parent.id));
@@ -254,7 +257,13 @@ export class FoldingTabGroups {
 				this.bundles.push(bundle);
 				// Screen order is the workspace tree's top-to-bottom / left-to-right order.
 				this.updateBar(bundle);
-				bar.addEventListener("click", event => event.ctrlKey ? this.focusBundle(bundle) : this.toggle(bundle));
+				bar.addEventListener("click", event => {
+					// Alt+W/A/S/D를 누른 채 클릭하면 접기·펼치기 대신 그 방향에 새 그룹을 만든다.
+					const direction = this.barKeys?.direction();
+					if (direction) this.newGroup(bundle, direction);
+					else if (event.ctrlKey) this.focusBundle(bundle);
+					else this.toggle(bundle);
+				});
 				bar.addEventListener("contextmenu", event => { event.preventDefault(); this.renameMenu(bundle, event); });
 				bar.addEventListener("pointerdown", event => this.drag(bundle, event));
 				closeButton.addEventListener("click", () => this.closeGroups(bundle.groups));
@@ -394,12 +403,7 @@ export class FoldingTabGroups {
 			this.refresh();
 		}).open();
 		const menu = new Menu();
-		addNewGroupItem(menu, bundle.bar.ownerDocument, direction => {
-			const active = this.plugin.app.workspace.activeLeaf;
-			const source = active && bundle.groups.some(group => group.id === active.parent?.id)
-				? active : this.leaf(bundle) ?? bundle.groups[0]?.children[0] as unknown as WorkspaceLeaf | undefined;
-			if (source) void openEmptyGroup(this.plugin.app, source, direction);
-		});
+		addNewGroupItem(menu, bundle.bar.ownerDocument, direction => this.newGroup(bundle, direction));
 		menu.addItem(item => {
 			item.setTitle("이름 변경");
 			if (bundle.groups.length === 1) item.onClick(() => edit(bundle.groups[0]!));
@@ -423,6 +427,13 @@ export class FoldingTabGroups {
 		});
 		menu.showAtMouseEvent(event);
 	}
+	/** 이 막대 묶음에서 지금(또는 마지막으로) 쓰는 탭을 기준으로 새 그룹이나 빈 탭을 만든다. */
+	private newGroup(bundle: Bundle, direction: Direction | null) {
+		const active = this.plugin.app.workspace.activeLeaf;
+		const source = active && bundle.groups.some(group => group.id === active.parent?.id)
+			? active : this.leaf(bundle) ?? bundle.groups[0]?.children[0] as unknown as WorkspaceLeaf | undefined;
+		if (source) void openEmptyGroup(this.plugin.app, source, direction);
+	}
 	private closeGroups(groups: Node[]) {
 		this.closingGroup = true;
 		try {
@@ -435,6 +446,7 @@ export class FoldingTabGroups {
 	private bindDocument(doc: Document) {
 		if (this.documents.has(doc)) return;
 		this.documents.add(doc);
+		this.barKeys?.bind(doc);
 		let resizeFrame: number | undefined;
 		const finishResize = () => {
 			if (!doc.body.hasClass("vt-fold-resizing")) return;

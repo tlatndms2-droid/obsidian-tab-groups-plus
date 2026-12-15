@@ -1,5 +1,6 @@
 import { FileView, OpenViewState, Platform, Plugin, TFile, Workspace, WorkspaceLeaf, WorkspaceWindow, parseLinktext } from "obsidian";
 import { around } from "monkey-around";
+import { FOLD_BAR_SELECTOR } from "./NewGroup";
 
 /*
  * '항상 새 탭으로 열기' 기능.
@@ -357,7 +358,9 @@ export class AlwaysNewTab {
 			item?.addClass("vt-open-dir-target");
 			this.markedItem = item;
 		}
-		if (!direction || !pointer || !this.enabled) {
+		// 접힌 막대 위에서는 막대가 '새 그룹 만들기' 안내를 따로 띄운다.
+		const overBar = pointer?.target instanceof Element && !!pointer.target.closest(FOLD_BAR_SELECTOR);
+		if (!direction || !pointer || !this.enabled || overBar) {
 			this.hintEl?.remove();
 			this.hintEl = null;
 			return;
