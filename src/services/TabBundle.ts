@@ -51,6 +51,11 @@ const leafId = (leaf: WorkspaceLeaf) => (leaf as WorkspaceLeaf & { id?: string }
 export class TabBundle {
 	/** 묶음마다 마지막으로 본 첫 탭. 떨어진 탭을 다시 모을 때 이 탭이 있는 덩어리를 기준으로 삼는다. */
 	private anchors = new Map<string, string>();
+	/**
+	 * 묶음마다 마지막으로 정리를 마친 때 있던 탭 줄. 탭을 다른 그룹으로 옮겨 수가 같아졌을 때 원래 쪽에 묶음을 남긴다.
+	 * 옵시디언이 탭을 옮기면서 양쪽 탭 줄을 다시 그리므로, 그리기가 아니라 정리(tidy)가 끝날 때만 기록한다.
+	 */
+	private homes = new Map<string, WorkspaceParent>();
 	private editor: BundleEditor | null = null;
 	private selection: Selection | null = null;
 	/** 이미 본 탭. 처음 끼워 넣는 탭(새 탭)과 다른 곳에서 옮겨 온 탭을 가른다. */
@@ -60,6 +65,15 @@ export class TabBundle {
 	/** 이 기능이 직접 탭을 끼워 넣는 중. 이때는 새 탭 위치 규칙을 쓰지 않는다. */
 	private placing = 0;
 	private disposed = false;
+	/** 클릭을 듣고 있는 문서(본 창 + 팝아웃 창). 같은 문서에 두 번 붙이지 않고, 이름·색 창의 바깥 클릭도 여기서 듣는다. */
+	private docs = new Set<Document>();
+	/**
+	 * 닫혀서 묶음에서 지운 탭 id → 그 묶음. 닫은 탭 다시 열기(Ctrl+Shift+T)로 같은 id의 탭이 돌아오면 묶음으로 되돌린다.
+	 * 옵시디언을 다시 켜면 비워진다(닫은 묶음 다시 열기는 ③단계).
+	 */
+	private closedLeaves = new Map<string, Omit<TabBundleData, "leaves" | "collapsed">>();
+	/** 이름·색 창에서 바꾼 이름을 창을 닫기 전에도 저장한다 (창을 연 채 옵시디언을 꺼도 남게). */
+	private saveSoon = debounce(() => { void this.save(); }, 500, true);
 	/** 닫힌 탭의 id를 지운다. 배치를 불러오는 동안에는 탭이 잠깐 없어 보일 수 있어서, 배치 변경이 1초 멈췄을 때만 한다. */
 	private pruneClosedLeaves = debounce(() => this.pruneNow(), 1000, true);
 
@@ -68,11 +82,18 @@ export class TabBundle {
 		this.patch();
 		this.addCommands();
 		const workspace = plugin.app.workspace;
-		this.listenForTabClicks(activeDocument);
+		// 팝아웃 창에 초점이 있을 때 켜져도 본 창을 듣도록 activeDocument가 아니라 본 창 문서를 쓴다.
+		this.listenForTabClicks(window.document);
 		plugin.registerEvent(workspace.on("window-open", (_win, win) => this.listenForTabClicks(win.document)));
+		plugin.registerEvent(workspace.on("window-close", (_win, win) => { this.docs.delete(win.document); }));
 		plugin.registerEvent(workspace.on("layout-change", () => { this.tidy(); this.pruneClosedLeaves(); }));
 		workspace.onLayoutReady(() => {
 			workspace.iterateAllLeaves(leaf => { this.seenLeaves.add(leaf); });
+			// 플러그인을 켜거나 다시 불러올 때 이미 열려 있던 팝아웃 창도 듣는다.
+			for (const tabs of this.mainTabs()) {
+				const doc = tabs.tabsInnerEl?.ownerDocument;
+				if (doc) this.listenForTabClicks(doc);
+			}
 			this.tidy();
 			this.pruneClosedLeaves();
 		});
@@ -186,28 +207,25 @@ export class TabBundle {
 		this.seenLeaves.add(leaf);
 		if (!isNew || this.placing || this.disposed || !this.plugin.app.workspace.layoutReady) return;
 		if (!this.isMainTabs(tabs) || tabs.isStacked) return;
-		const linkOpen = this.openingFrom !== null;
-		const source = this.openingFrom ?? this.plugin.app.workspace.getMostRecentLeaf();
+		// Ctrl+T·'+'는 getLeaf를 거치지 않고, 옵시디언이 원래 탭 줄 맨 끝에 넣으므로(크롬과 같음) 그대로 둔다.
+		// 끌어 놓은 파일·링크처럼 자리를 정해 넣은 탭도 그 자리 그대로 둔다.
+		const source = this.openingFrom;
 		// 다른 그룹에 연 새 탭(Alt+W/A/S/D, 새 그룹 만들기)은 묶음과 상관없다.
 		if (!source || source === leaf || (source.parent as unknown) !== tabs) return;
 		const bundle = this.bundleOf(source);
 		// 묶음 밖 탭에서 연 새 탭은 옵시디언 기본 그대로 둔다 (사용자 결정).
 		if (!bundle) return;
-		const ids = tabs.children.map(leafId);
-		if (linkOpen) {
-			// 링크·파일: 같은 묶음 안, 보던 탭 바로 뒤.
-			bundle.leaves.push(leafId(leaf));
-			this.applyOrder(tabs, placeAfter(ids, [leafId(leaf)], leafId(source)));
-		} else {
-			// Ctrl+T·'+': 탭 줄 맨 끝, 묶음 없음.
-			this.applyOrder(tabs, placeAfter(ids, [leafId(leaf)]));
-		}
+		// 링크·파일: 같은 묶음 안, 보던 탭 바로 뒤.
+		bundle.leaves.push(leafId(leaf));
+		this.applyOrder(tabs, placeAfter(tabs.children.map(leafId), [leafId(leaf)], leafId(source)));
 		void this.save();
 	}
 
 	// ── 여러 탭 고르기 ──
 
 	private listenForTabClicks(doc: Document) {
+		if (this.docs.has(doc)) return;
+		this.docs.add(doc);
 		// 옵시디언이 탭을 고르기 전에 받아야 해서 문서 전체에서 먼저(capture) 듣는다.
 		this.plugin.registerDomEvent(doc, "mousedown", event => this.onTabMouseDown(event), { capture: true });
 		this.plugin.registerDomEvent(doc, "click", event => { if (this.isMultiSelectClick(event) && this.findTab(event)) this.swallow(event); }, { capture: true });
@@ -225,7 +243,10 @@ export class TabBundle {
 	/** 마우스 이벤트가 본문 탭 줄의 어느 탭 위에서 일어났는지. */
 	private findTab(event: MouseEvent): { tabs: Tabs; leaf: WorkspaceLeaf } | null {
 		if (this.disposed) return null;
-		const header = (event.target as HTMLElement | null)?.closest?.(".workspace-tab-header");
+		const target = event.target as HTMLElement | null;
+		// 탭의 X 버튼(과 고정 표시)은 옵시디언 기본 동작 그대로 둔다.
+		if (target?.closest?.(".workspace-tab-header-inner-close-button, .workspace-tab-header-status-container")) return null;
+		const header = target?.closest?.(".workspace-tab-header");
 		if (!header) return null;
 		for (const tabs of this.mainTabs()) {
 			if (tabs.isStacked) continue;
@@ -343,7 +364,9 @@ export class TabBundle {
 		bundle.collapsed = false;
 		bundle.leaves.push(...ids);
 		if (!this.bundles.includes(bundle)) this.bundles.push(bundle);
-		this.applyOrder(tabs, placeAfter(tabs.children.map(leafId), ids, last && leafId(last)));
+		// 묶음의 탭을 모두 골랐으면 남는 묶음 탭이 없으므로, 맨 끝이 아니라 고른 탭 중 맨 앞 탭 자리에 모은다.
+		const ordered = tabs.children.map(leafId);
+		this.applyOrder(tabs, last ? placeAfter(ordered, ids, leafId(last)) : gatherOrder(ordered, new Set(ids)));
 		this.changed();
 	}
 
@@ -432,8 +455,8 @@ export class TabBundle {
 		this.editor?.close();
 		const label = tabs.tabsInnerEl?.querySelector<HTMLElement>(`:scope > .${LABEL_CLASS}[data-bundle="${bundle.id}"]`);
 		if (!label) return;
-		this.editor = new BundleEditor(label, bundle, {
-			onChange: () => this.renderAll(),
+		this.editor = new BundleEditor(label, bundle, [...this.docs], {
+			onChange: () => { this.renderAll(); this.saveSoon(); },
 			onNewTab: () => this.newTabInBundle(bundle, tabs),
 			onCloseBundle: () => this.closeBundle(bundle, tabs),
 			onUngroup: () => this.ungroup(bundle),
@@ -446,7 +469,8 @@ export class TabBundle {
 	/** 다른 그룹으로 옮긴 탭을 빼고, 떨어진 묶음 탭을 다시 모은 뒤 그린다. */
 	private tidy() {
 		if (this.disposed || !this.plugin.app.workspace.layoutReady) return;
-		let changed = this.dropMovedLeaves();
+		let changed = this.restoreReopenedLeaves();
+		changed = this.dropMovedLeaves() || changed;
 		for (const tabs of this.mainTabs()) {
 			if (tabs.isStacked) continue;
 			for (const { bundle } of this.bundlesIn(tabs)) {
@@ -454,6 +478,8 @@ export class TabBundle {
 				if (order) { this.applyOrder(tabs, order); changed = true; }
 			}
 		}
+		this.homes.clear();
+		for (const tabs of this.mainTabs()) for (const { bundle } of this.bundlesIn(tabs)) this.homes.set(bundle.id, tabs);
 		this.renderAll();
 		if (changed) void this.save();
 	}
@@ -465,7 +491,8 @@ export class TabBundle {
 		let changed = false;
 		for (const bundle of this.bundles) {
 			const open = bundle.leaves.filter(id => parentOf.has(id));
-			const home = homeGroup(open.map(id => parentOf.get(id)!));
+			// 수가 같으면 원래 있던 탭 줄에 남긴다. 그래야 옮긴 탭 쪽이 묶음에서 빠진다.
+			const home = homeGroup(open.map(id => parentOf.get(id)!), this.homes.get(bundle.id));
 			const kept = bundle.leaves.filter(id => !parentOf.has(id) || (parentOf.get(id) === home && this.isMainTabs(home)));
 			if (kept.length !== bundle.leaves.length) { bundle.leaves = kept; changed = true; }
 		}
@@ -481,12 +508,45 @@ export class TabBundle {
 		let changed = false;
 		for (const bundle of this.bundles) {
 			const kept = bundle.leaves.filter(id => open.has(id));
-			if (kept.length !== bundle.leaves.length) { bundle.leaves = kept; changed = true; }
+			if (kept.length === bundle.leaves.length) continue;
+			for (const id of bundle.leaves) if (!open.has(id)) this.rememberClosed(id, bundle);
+			bundle.leaves = kept;
+			changed = true;
 		}
 		if (!changed) return;
 		this.settings.tabBundles = this.bundles.filter(bundle => bundle.leaves.length > 0);
 		void this.save();
 		this.renderAll();
+	}
+
+	private rememberClosed(id: string, bundle: TabBundleData) {
+		this.closedLeaves.delete(id);
+		this.closedLeaves.set(id, { id: bundle.id, name: bundle.name, color: bundle.color });
+		// 오래된 것부터 지워 너무 많이 쌓이지 않게 한다.
+		while (this.closedLeaves.size > 100) this.closedLeaves.delete(this.closedLeaves.keys().next().value!);
+	}
+
+	/** 닫았던 탭이 다시 열렸으면(닫은 탭 다시 열기) 원래 묶음으로 되돌린다. 묶음이 없어졌으면 같은 이름·색으로 다시 만든다. */
+	private restoreReopenedLeaves() {
+		if (!this.closedLeaves.size) return false;
+		let changed = false;
+		for (const tabs of this.mainTabs()) {
+			for (const leaf of tabs.children) {
+				const id = leafId(leaf);
+				const memory = this.closedLeaves.get(id);
+				if (!memory) continue;
+				this.closedLeaves.delete(id);
+				if (this.bundleOf(leaf)) continue;
+				let bundle = this.bundles.find(other => other.id === memory.id);
+				if (!bundle) {
+					bundle = { ...memory, collapsed: false, leaves: [] };
+					this.bundles.push(bundle);
+				}
+				bundle.leaves.push(id);
+				changed = true;
+			}
+		}
+		return changed;
 	}
 
 	/** 탭 순서를 바꾼다. 탭을 뗐다 붙이면 화면이 다시 불러와지므로, 순서 목록만 바꾸고 보고 있던 탭을 그대로 둔다. */
@@ -577,6 +637,7 @@ export class TabBundle {
 	dispose() {
 		this.disposed = true;
 		this.pruneClosedLeaves.cancel();
+		this.saveSoon.run();
 		this.editor?.close();
 		for (const tabs of this.mainTabs()) {
 			this.removeLabels(tabs);
@@ -598,7 +659,7 @@ class BundleEditor {
 	private el: HTMLElement;
 	private controller = new AbortController();
 
-	constructor(anchor: HTMLElement, private bundle: TabBundleData, private actions: EditorActions) {
+	constructor(anchor: HTMLElement, private bundle: TabBundleData, docs: Document[], private actions: EditorActions) {
 		const doc = anchor.ownerDocument;
 		const rect = anchor.getBoundingClientRect();
 		this.el = doc.body.createDiv({ cls: "vt-bundle-editor" });
@@ -620,10 +681,12 @@ class BundleEditor {
 		this.addButton("plus", "묶음에 새 탭 추가", () => this.actions.onNewTab());
 		this.addButton("x", "묶음 닫기", () => this.actions.onCloseBundle());
 		this.addButton("ungroup", "묶음 해제", () => this.actions.onUngroup());
-		// 창을 연 클릭이 바로 바깥 클릭으로 잡히지 않게 다음 차례부터 듣는다.
+		// 창을 연 클릭이 바로 바깥 클릭으로 잡히지 않게 다음 차례부터 듣는다. 다른 창(본 창↔팝아웃)을 눌러도 닫는다.
 		window.setTimeout(() => {
 			if (this.controller.signal.aborted) return;
-			doc.addEventListener("mousedown", event => { if (!this.el.contains(event.target as Node)) this.close(); }, { capture: true, signal: this.controller.signal });
+			for (const other of new Set([doc, ...docs])) {
+				other.addEventListener("mousedown", event => { if (!this.el.contains(event.target as Node)) this.close(); }, { capture: true, signal: this.controller.signal });
+			}
 		}, 0);
 		input.focus();
 		input.select();

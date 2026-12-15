@@ -27,6 +27,9 @@ test("흩어진 묶음은 탭이 가장 많은 그룹에 남는다", () => {
   assert.equal(homeGroup(["G1", "G2", "G2"]), "G2");
   assert.equal(homeGroup(["G1", "G2"]), "G1");
   assert.equal(homeGroup([]), undefined);
+  // 수가 같으면 기준 탭의 그룹(preferred)에 남는다. 더 많은 쪽이 있으면 그쪽.
+  assert.equal(homeGroup(["G1", "G2"], "G2"), "G2");
+  assert.equal(homeGroup(["G1", "G1", "G2"], "G2"), "G1");
 });
 test("새 묶음 색: 크롬 순서(파랑부터)에서 가장 적게 쓴 첫 색", () => {
   assert.equal(nextBundleColor([]), "blue");

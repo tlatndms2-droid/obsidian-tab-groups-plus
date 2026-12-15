@@ -78,10 +78,15 @@ export function nearestOutside(ids: readonly string[], members: ReadonlySet<stri
 	return -1;
 }
 
-/** 묶음 탭들이 여러 그룹에 흩어졌을 때 묶음이 남을 그룹: 묶음 탭이 가장 많은 그룹, 같으면 먼저 나온 그룹. */
-export function homeGroup<T>(parents: readonly T[]): T | undefined {
+/**
+ * 묶음 탭들이 여러 그룹에 흩어졌을 때 묶음이 남을 그룹: 묶음 탭이 가장 많은 그룹.
+ * 같으면 preferred(묶음의 기준 탭이 있는 그룹), 그것도 아니면 먼저 나온 그룹.
+ */
+export function homeGroup<T>(parents: readonly T[], preferred?: T): T | undefined {
 	const counts = new Map<T, number>();
 	for (const parent of parents) counts.set(parent, (counts.get(parent) ?? 0) + 1);
+	const most = Math.max(0, ...counts.values());
+	if (preferred !== undefined && counts.get(preferred) === most) return preferred;
 	let home: T | undefined;
 	for (const [parent, count] of counts) if (home === undefined || count > counts.get(home)!) home = parent;
 	return home;
