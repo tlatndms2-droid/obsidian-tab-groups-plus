@@ -17,8 +17,12 @@ export const WEB_TAB_ICON = "vt-web-tab";
 const ICON_SVG = `<g transform="scale(4.1667)" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20.5c1.6 0 2.2-1 2.2-2.6V7a3 3 0 0 1 3-3h9.6a3 3 0 0 1 3 3v10.9c0 1.6.6 2.6 2.2 2.6"/><circle cx="12" cy="13" r="4.3"/><path d="M7.7 13h8.6M12 8.7a6.5 6.5 0 0 1 0 8.6a6.5 6.5 0 0 1 0-8.6"/></g>`;
 const WEBVIEWER = "webviewer";
 const BADGE_CLASS = "vt-web-tab-badge";
+const BAR_CLASS = "vt-web-tab-bar";
+const BAR_LABEL_CLASS = "vt-fold-web-tab";
+const COLOR_VAR = "--vt-web-tab-color";
 
-export type WebTabSettings = { webTabEnabled: boolean; webTabGroups: string[] };
+/** webTabColor: 막대·표시 색. 빈 문자열이면 테마 강조색을 쓴다. */
+export type WebTabSettings = { webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string };
 type Group = WorkspaceParent & { id: string; tabHeaderContainerEl?: HTMLElement };
 
 export class WebTab {
@@ -26,6 +30,8 @@ export class WebTab {
 	private freshLeaves = new WeakSet<WorkspaceLeaf>();
 	private badges = new Set<HTMLElement>();
 	private disposed = false;
+	/** 접힌 막대를 다시 그리게 한다. 막대는 FoldingTabGroups가 만들어서, 지정·색이 바뀌면 이걸로 알린다. */
+	refreshBars?: () => void;
 
 	constructor(private plugin: Plugin, private settings: WebTabSettings, private save: () => Promise<void>) {
 		if (!Platform.isDesktop) return;
@@ -43,6 +49,38 @@ export class WebTab {
 		this.settings.webTabEnabled = enabled;
 		this.renderBadges();
 		return this.save();
+	}
+
+	setColor(color: string) {
+		this.settings.webTabColor = color;
+		this.renderBadges();
+		return this.save();
+	}
+
+	/** 색을 요소에 직접 건다. 팝아웃 창에도 그대로 적용되게 문서 전체가 아니라 요소마다 건다. */
+	private applyColor(el: HTMLElement) {
+		const color = this.settings.webTabColor;
+		if (color) el.style.setProperty(COLOR_VAR, color);
+		else el.style.removeProperty(COLOR_VAR);
+	}
+
+	/** 접힌 막대에 web tab 표시(아이콘 + 'web tab ·')와 색을 붙이거나 뗀다. 막대 안 그룹 중 하나라도 web tab이면 붙인다. */
+	decorateBar(bar: HTMLElement, groups: WorkspaceParent[]) {
+		const web = this.enabled && (groups as Group[]).some(group => this.isWebTab(group));
+		bar.toggleClass(BAR_CLASS, web);
+		let label = bar.querySelector<HTMLElement>(`:scope > .${BAR_LABEL_CLASS}`);
+		if (!web) {
+			label?.remove();
+			bar.style.removeProperty(COLOR_VAR);
+			return;
+		}
+		if (!label) {
+			label = bar.ownerDocument.win.createSpan({ cls: BAR_LABEL_CLASS });
+			setIcon(label.createSpan({ cls: "vt-fold-web-tab-icon" }), WEB_TAB_ICON);
+			label.createSpan({ cls: "vt-fold-web-tab-text", text: "web tab ·" });
+			bar.insertBefore(label, bar.querySelector(":scope > .vt-fold-title"));
+		}
+		this.applyColor(bar);
 	}
 
 	isWebTab(group: Group) { return this.settings.webTabGroups.includes(group.id); }
@@ -182,11 +220,13 @@ export class WebTab {
 				header.insertBefore(badge, header.querySelector(":scope > .workspace-tab-header-tab-list"));
 				this.badges.add(badge);
 			}
+			this.applyColor(badge);
 			const name = this.groupName(group);
 			const text = name ? `web tab · ${name}` : "web tab";
 			const textEl = badge.querySelector(".vt-web-tab-badge-text")!;
 			if (textEl.textContent !== text) textEl.textContent = text;
 		}
+		this.refreshBars?.();
 	}
 
 	dispose() {

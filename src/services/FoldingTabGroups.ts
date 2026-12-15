@@ -189,7 +189,10 @@ export class FoldingTabGroups {
 				bundle.webObserver.observe(header, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["src"] });
 			}
 		}
+		this.webTab?.decorateBar(bundle.bar, bundle.groups as unknown as WorkspaceParent[]);
 	}
+	/** web tab 지정·색이 바뀌었을 때 막대 표시만 다시 그린다. */
+	updateBars() { for (const bundle of this.bundles) this.updateBar(bundle); }
 	private state(bundle: Bundle): FoldState { return this.states[bundle.key] ??= { collapsed: false }; }
 	private clearUI() {
 		this.cancelResize?.();
