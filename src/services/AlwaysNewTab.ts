@@ -36,7 +36,8 @@ const OPEN_TARGETS = [
 const ALT_KEYS = ["AltLeft", "AltRight"];
 const MOUSE_EVENTS = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"] as const;
 
-type KeyScope = { handleKey(event: KeyboardEvent, context: unknown): unknown };
+type HintPoint = { doc: Document; x: number; y: number };
+type KeyScope ={ handleKey(event: KeyboardEvent, context: unknown): unknown };
 type Commands = { executeCommand(command: { id: string }, event?: unknown): boolean };
 
 export class AlwaysNewTab {
@@ -51,10 +52,13 @@ export class AlwaysNewTab {
 	/** 지금 누르고 있는 방향 키 (먼저 누른 순서). */
 	private heldKeys: string[] = [];
 	private lastClickAt = 0;
-	private pointer: { x: number; y: number; target: Element | null; doc: Document } | null = null;
+	/** 마우스 위치. x·y·doc은 마우스가 있는 문서 기준, hint는 힌트를 띄울 바깥 창 기준이다 (캔버스 카드 편집 칸 안이면 둘이 다르다). */
+	private pointer: { x: number; y: number; target: Element | null; doc: Document; hint: HintPoint } | null = null;
 	private hintEl: HTMLElement | null = null;
 	private markedItem: Element | null = null;
 	private windows = new Map<Window, AbortController>();
+	/** 마우스를 받고 있는 iframe 문서 (캔버스 카드 편집 칸 등). */
+	private frames = new Map<Document, AbortController>();
 
 	constructor(private plugin: Plugin, private isEnabled: () => boolean) {
 		if (!Platform.isDesktop) return;
@@ -226,8 +230,19 @@ export class AlwaysNewTab {
 		win.addEventListener("keydown", event => this.onKeyDown(event), { capture: true, signal });
 		win.addEventListener("keyup", event => this.onKeyUp(event), { capture: true, signal });
 		win.addEventListener("blur", () => this.clearHeld(), { signal });
+		this.bindPointer(doc, signal);
+		// 캔버스 카드를 편집하면 편집 칸이 iframe(안쪽 창)으로 열려, 그 안의 마우스는 바깥 문서에 오지 않는다.
+		// 마우스가 iframe에 들어올 때 그 문서에도 같은 마우스 처리를 붙인다. 키는 옵시디언이 바깥 창으로 넘겨준다.
+		doc.addEventListener("pointerover", event => {
+			const target = event.target as Element | null;
+			if (target?.tagName === "IFRAME") this.bindFrame(target as HTMLIFrameElement);
+		}, { capture: true, passive: true, signal });
+	}
+
+	/** 마우스 위치 기록, 클릭 시각 기록, Alt+방향 키 클릭을 그냥 클릭으로 바꾸기. */
+	private bindPointer(doc: Document, signal: AbortSignal) {
 		doc.addEventListener("pointermove", event => {
-			this.pointer = { x: event.clientX, y: event.clientY, target: event.target as Element | null, doc };
+			this.pointer = { x: event.clientX, y: event.clientY, target: event.target as Element | null, doc, hint: this.toOuterPoint(doc, event.clientX, event.clientY) };
 			if (this.heldKeys.length) this.updateHint();
 		}, { capture: true, passive: true, signal });
 		doc.addEventListener("pointerdown", () => { this.lastClickAt = Date.now(); }, { capture: true, signal });
@@ -238,17 +253,46 @@ export class AlwaysNewTab {
 		}
 	}
 
+	private bindFrame(frame: HTMLIFrameElement) {
+		let doc: Document | null = null;
+		try { doc = frame.contentDocument; } catch { /* 다른 사이트를 띄운 iframe은 들여다볼 수 없으니 건드리지 않는다. */ }
+		if (!doc || this.frames.has(doc)) return;
+		// 닫힌 편집 칸의 기록은 여기서 정리한다.
+		for (const [old, controller] of this.frames) {
+			if (!old.defaultView || old.defaultView.closed) { controller.abort(); this.frames.delete(old); }
+		}
+		const controller = new AbortController();
+		this.frames.set(doc, controller);
+		this.bindPointer(doc, controller.signal);
+	}
+
+	/** iframe 안의 좌표를 힌트를 띄울 바깥 창 좌표로 바꾼다. 캔버스 확대·축소도 반영한다. */
+	private toOuterPoint(doc: Document, x: number, y: number): HintPoint {
+		let frame = doc.defaultView?.frameElement as HTMLElement | null | undefined;
+		while (frame) {
+			const rect = frame.getBoundingClientRect();
+			const scaleX = frame.offsetWidth ? rect.width / frame.offsetWidth : 1;
+			const scaleY = frame.offsetHeight ? rect.height / frame.offsetHeight : 1;
+			x = rect.left + (frame.clientLeft + x) * scaleX;
+			y = rect.top + (frame.clientTop + y) * scaleY;
+			doc = frame.ownerDocument;
+			frame = doc.defaultView?.frameElement as HTMLElement | null | undefined;
+		}
+		return { doc, x, y };
+	}
+
 	private unbindWindow(win: Window) {
 		this.windows.get(win)?.abort();
 		this.windows.delete(win);
-		if (this.pointer?.doc === win.document) this.pointer = null;
+		if (this.pointer?.hint.doc === win.document) this.pointer = null;
 		if (this.hintEl?.ownerDocument === win.document) { this.hintEl.remove(); this.hintEl = null; }
 	}
 
 	/** 마우스가 '여는 대상' 위에 있는지. Ctrl+O 창이 마우스 아래에 막 열렸을 수도 있어 지금 위치로 다시 확인한다. */
 	private pointerOverOpenTarget() {
 		const pointer = this.pointer;
-		if (!pointer) return false;
+		// 편집을 마쳐 닫힌 카드 편집 칸에 남은 위치는 쓰지 않는다.
+		if (!pointer?.doc.defaultView) return false;
 		pointer.target = pointer.doc.elementFromPoint(pointer.x, pointer.y) ?? pointer.target;
 		return !!pointer.target?.closest(OPEN_TARGETS);
 	}
@@ -318,18 +362,21 @@ export class AlwaysNewTab {
 			this.hintEl = null;
 			return;
 		}
-		if (!this.hintEl || this.hintEl.ownerDocument !== pointer.doc) {
+		const { hint } = pointer;
+		if (!this.hintEl || this.hintEl.ownerDocument !== hint.doc) {
 			this.hintEl?.remove();
-			this.hintEl = pointer.doc.body.createDiv({ cls: "vt-open-dir-hint" });
+			this.hintEl = hint.doc.body.createDiv({ cls: "vt-open-dir-hint" });
 		}
 		this.hintEl.setText(DIRECTION_LABEL[direction]);
-		this.hintEl.setCssStyles({ left: `${pointer.x + 16}px`, top: `${pointer.y + 18}px` });
+		this.hintEl.setCssStyles({ left: `${hint.x + 16}px`, top: `${hint.y + 18}px` });
 	}
 
 	dispose() {
 		this.clearHeld();
 		for (const controller of this.windows.values()) controller.abort();
 		this.windows.clear();
+		for (const controller of this.frames.values()) controller.abort();
+		this.frames.clear();
 		this.markedItem?.removeClass("vt-open-dir-target");
 		document.querySelectorAll(`.${QUICK_SWITCHER_CLASS}`).forEach(el => el.removeClass(QUICK_SWITCHER_CLASS));
 	}
