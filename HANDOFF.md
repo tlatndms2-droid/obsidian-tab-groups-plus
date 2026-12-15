@@ -45,10 +45,10 @@ Updated: 2026-12-14 (Asia/Seoul)
 - 주의: 디자인 페이지에는 방향 키가 그냥 W/A/S/D로 적혀 있지만, 2026-12-14 사용자 결정으로 **모든 곳에서 Alt+W/A/S/D**로 바뀌었다.
 
 ### 함께 보면 좋은 아티팩트 (claude.ai 계정에 저장, 링크로 열기)
-- 디자인 페이지(UI/UX 명세 9쪽, 가장 최신 기획): https://claude.ai/artifact/DVsN4nhhW5jU1sZ8vPB1yX
-- Vertical Tabs 상황판(화이트보드): https://claude.ai/artifact/22rwYr7gQ6WCXSX2FpvAiv
+- 디자인 페이지(UI/UX 명세 9쪽, 가장 최신 기획, 12-15 Alt 키 반영): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
+- Vertical Tabs 상황판(화이트보드): https://claude.ai/artifact/JmV8HRAUbWPTUfxS915GTr
 - 정리 문서(12-14 결정은 미반영): https://claude.ai/artifact/K7dBdoGj7wGsn9tJRGyKdU
-- 프로젝트 지침 보드: https://claude.ai/artifact/86E3jY55B3M7k4ATU4mYis
+- 프로젝트 지침 보드: https://claude.ai/artifact/UYeuYaUDnz6hCaZipYBEx1
 
 ## Previous update — 0.17.7-custom.11
 
