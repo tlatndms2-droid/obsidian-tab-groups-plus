@@ -19,7 +19,7 @@ Updated: 2026-12-16 (Asia/Seoul)
 - 버전 태그/릴리스는 태그 push로만 만들어진다(`.github/workflows/release.yml`, 초안 생성). 사용자는 릴리스 기준으로 버전을 본다.
 
 ### 현재 상태
-- main = `0.17.7-custom.32` (릴리스 공개됨, 2026-12-16).
+- main = `0.17.7-custom.33` (릴리스 공개됨, 2026-12-16).
 - **이름 바꿈 (PR #15, custom.31, 2026-12-16 사용자 결정):** 원본 Vertical Tabs와 기능이 아주 달라져서 플러그인 이름(`manifest.json`의 `name`)을 **Tab Groups Plus**로, GitHub 저장소 이름을 `obsidian-tab-groups-plus`로 바꿨다(예전 주소는 GitHub가 자동으로 넘겨 줌). README는 원본 안내·영상을 빼고 지금 기능 기준 한국어 안내로 다시 썼다. **플러그인 id `vertical-tabs-custom`과 플러그인 폴더 이름은 그대로**다(설정·단축키·BRAT가 이어지게, 사용자 결정). 명령 팔레트 앞머리도 'Tab Groups Plus:'로 바뀐다. 이 PC의 작업 폴더 원격 주소도 새 주소로 바꿨다. BRAT 등록 주소는 사용자가 원하면 새 이름으로 바꾼다. 2026-12-16 main에 머지(`03e3be4`)하고 `0.17.7-custom.31` 태그와 릴리스를 공개했다.
 - **PR #1** (기능 2 '항상 새 탭으로 열기'): 사용자가 샌드박스에서 확인·승인해 2026-12-15에 main에 머지(`ad3bee7`)하고 `0.17.7-custom.20` 태그와 릴리스를 공개했다. 작업 브랜치 `claude/project-thread-mypiaf`는 지우지 않고 남겨 두었다.
 - **PR #3** (브랜치 `claude/new-group-direction`, 버전 `0.17.7-custom.21`): 기능 1 '새 그룹 만들기'. 사용자가 샌드박스에서 확인해 2026-12-15에 main에 머지(`dce77c7`)하고 `0.17.7-custom.21` 태그와 릴리스를 공개했다. 작업 브랜치는 지우지 않고 남겨 두었다.
@@ -36,6 +36,7 @@ Updated: 2026-12-16 (Asia/Seoul)
 - 모바일: Folding·새 그룹·새 탭 열기는 데스크톱 전용(코드에서 `Platform.isDesktop` 확인). Zen은 양쪽. `manifest.json`의 `isDesktopOnly`는 false.
 - README.md는 custom.31에서 지금 기능 기준 한국어 안내로 다시 썼다.
 - **예전 이름 정리 (custom.32, 2026-12-16 사용자 결정):** 작성자를 `tlatndms2-droid`로 바꾸고 원작자 후원 버튼(`manifest.json`의 `fundingUrl`, `.github/FUNDING.yml`)과 원본 이슈 양식(`.github/ISSUE_TEMPLATE/`)을 뺐다. 콘솔 경고 앞머리는 `[Tab Groups Plus]`. 원본·옛 파일을 지웠다: `NEWS.md`, `KEYS.txt`, `update-keys.sh`, `version-beta-bump.mjs`(`npm run version:beta`도 뺌), `images/`, `FOLDING_VALIDATION.md`, `Folding_Tab_Group_Planning_Pack.zip`(사용자 기획 원본), `handoff-assets/custom5/`, `NEW_PC_START.md`. PR #16으로 2026-12-16 main에 머지(`19e243e`)하고 `0.17.7-custom.32` 태그와 릴리스를 공개했다. 아티팩트 제목·머리말(디자인 문서, 상황판, 아티팩트 모음, 정리 문서)과 이 PC의 프로젝트 CLAUDE.md도 새 이름으로 바꿨다. 필요하면 지우기 전 커밋 `eb04ef9`에서 되살린다(예: `git show eb04ef9:NEW_PC_START.md`). 플러그인 id·저장 키(`vertical-tabs-custom:...`)·`package.json`의 `name`은 설정이 깨지지 않게 그대로 뒀다.
+- **여러 탭 골라 닫기 (PR #17, custom.33, 2026-12-16 사용자 확정, 디자인 12쪽):** 크롬식 탭 묶음의 Ctrl·Shift+클릭으로 탭을 여러 개 고른 채 그중 하나를 우클릭해 '닫기' = 고른 탭 모두 닫기, '다른 탭들 닫기' = 고른 탭만 남기고 같은 탭 줄의 나머지 닫기(크롬과 같음). 고르지 않은 탭을 우클릭하면 고른 것이 풀리고 그 탭만 다룬다. 고정 탭은 닫지 않는다(고른 탭이 모두 고정이면 '닫기'가 꺼짐, 고르지 않은 탭이 모두 고정이면 '다른 탭들 닫기'가 꺼짐). '모두 닫기'·'뒤 탭들 닫기'·고정·새 창으로 이동 등 다른 메뉴, **Ctrl+W와 X 버튼은 그대로 탭 하나**(사용자 결정). 새 메뉴·설정 스위치 없음, 메뉴 글자에 탭 수 없음, 데스크톱 전용. 코드: `TabBundle.retargetCloseItems`·`closeLeaves`(옵시디언 `View.onTabMenu`가 넣은 항목을 i18next 글자 `interface.menu.close`/`close-others`와 section `close`로 찾아 `onClick`만 바꿈, 못 찾으면 콘솔 경고), 계산은 `TabBundleLayout.selectedCloseTargets`(단위 테스트 있음). 탭은 하나씩 `detach()`하므로 마지막 새 탭 닫기 규칙·묶음 정리가 그대로 적용된다. 다른 세션 리뷰(공유 노트 폴더 `pr-multi-close-review.md`): 꼭 고칠 것 없음, 2건 반영. 샌드박스에서 CDP로 표의 다섯 경우·묶음·Folding 확인, 팝아웃 창과 실제 마우스는 확인 못 함. 2026-12-16 main에 머지(`1cd3463`)하고 `0.17.7-custom.33` 태그와 릴리스를 공개했다. 작업 브랜치 `claude/multi-close`는 남겨 두었다(이 PC의 작업 폴더 상위 `vtc-multi-close` 클론에서 개발).
 
 ### 기능 2 '항상 새 탭으로 열기' (PR #1) 구조
 - 코드: `src/services/AlwaysNewTab.ts`, 스타일 `src/styles/AlwaysNewTab.scss`, 설정 키 `alwaysOpenInNewTab`(기본 false, 설정 화면 '탭 열기' 구역).
@@ -64,10 +65,11 @@ Updated: 2026-12-16 (Asia/Seoul)
    - 사용자 결정(12-15 추가): 묶음 밖 탭에서 Ctrl+T·'+' = 옵시디언 기본 그대로 / 여러 탭은 한 그룹(탭 줄) 안에서만 고름, 다른 그룹 탭을 Ctrl·Shift+클릭하면 새로 고름 / 떨어진 탭을 묶으면 고른 탭 중 맨 앞 탭 자리로 모음 / 메뉴 글자에 탭 수를 쓰지 않음('새 묶음에 탭 추가'). 이제 정하지 않은 것은 없다.
    - Alt+W/A/S/D로 묶인 탭의 문서를 다른 그룹에 열면 원래 탭은 묶음에 그대로이고, 새로 연 탭은 묶음에 들어가지 않는다.
 5. (완료: PR #14, custom.30) **지정 사이트 명령어화** (예전 이름 '사이트 명령', 12-15 사용자가 이름 바꿈): 설정에 이름+주소, 사이트별 명령·리본 아이콘(파비콘). 리본은 방향 키를 쓰지 않음(web tab 규칙만). 설정 목록을 끌어서 순서 바꾸기(= 리본 순서).
+6. (완료: PR #17, custom.33) **여러 탭 골라 닫기**: 위 '현재 상태' 참고. 디자인 12쪽.
 - 주의: 디자인 페이지에는 방향 키가 그냥 W/A/S/D로 적혀 있지만, 2026-12-14 사용자 결정으로 **모든 곳에서 Alt+W/A/S/D**로 바뀌었다.
 
 ### 함께 보면 좋은 아티팩트 (claude.ai 계정에 저장, 링크로 열기)
-- 디자인 페이지(UI/UX 명세 12쪽, 가장 최신 기획, 12-16 custom.30 반영. 5쪽 = 마지막 새 탭 닫기, 6·7쪽 = web tab, 8·9쪽 = 크롬식 탭 묶음(12-15 크롬 조사 반영), 10쪽 = 보이지 않으면 재생 멈추기, 11쪽 = 지정 사이트 명령어화, 12쪽 = 설정 화면): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
+- 디자인 페이지(UI/UX 명세 13쪽, 가장 최신 기획, 12-16 custom.33 반영. 5쪽 = 마지막 새 탭 닫기, 6·7쪽 = web tab, 8·9쪽 = 크롬식 탭 묶음(12-15 크롬 조사 반영), 10쪽 = 보이지 않으면 재생 멈추기, 11쪽 = 지정 사이트 명령어화, 12쪽 = 여러 탭 골라 닫기, 13쪽 = 설정 화면): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
 - Tab Groups Plus 상황판(화이트보드, 예전 이름 Vertical Tabs 상황판): https://claude.ai/artifact/JmV8HRAUbWPTUfxS915GTr
 - 정리 문서(12-14 이후 결정은 미반영, 예전 기록): https://claude.ai/artifact/K7dBdoGj7wGsn9tJRGyKdU
 - 프로젝트 지침 보드: https://claude.ai/artifact/UYeuYaUDnz6hCaZipYBEx1
