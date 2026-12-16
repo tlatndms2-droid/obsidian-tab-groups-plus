@@ -1,4 +1,4 @@
-# Vertical Tabs Custom — current handoff
+# Tab Groups Plus (예전 이름 Vertical Tabs Custom) — current handoff
 
 Updated: 2026-12-16 (Asia/Seoul)
 
@@ -19,7 +19,8 @@ Updated: 2026-12-16 (Asia/Seoul)
 - 버전 태그/릴리스는 태그 push로만 만들어진다(`.github/workflows/release.yml`, 초안 생성). 사용자는 릴리스 기준으로 버전을 본다.
 
 ### 현재 상태
-- main = `0.17.7-custom.30` (릴리스 공개됨, 2026-12-16).
+- main = `0.17.7-custom.31` (릴리스 공개됨, 2026-12-16).
+- **이름 바꿈 (PR #15, custom.31, 2026-12-16 사용자 결정):** 원본 Vertical Tabs와 기능이 아주 달라져서 플러그인 이름(`manifest.json`의 `name`)을 **Tab Groups Plus**로, GitHub 저장소 이름을 `obsidian-tab-groups-plus`로 바꿨다(예전 주소는 GitHub가 자동으로 넘겨 줌). README는 원본 안내·영상을 빼고 지금 기능 기준 한국어 안내로 다시 썼다. **플러그인 id `vertical-tabs-custom`과 플러그인 폴더 이름은 그대로**다(설정·단축키·BRAT가 이어지게, 사용자 결정). 명령 팔레트 앞머리도 'Tab Groups Plus:'로 바뀐다. 이 PC의 작업 폴더 원격 주소도 새 주소로 바꿨다. BRAT 등록 주소는 사용자가 원하면 새 이름으로 바꾼다. 2026-12-16 main에 머지(`03e3be4`)하고 `0.17.7-custom.31` 태그와 릴리스를 공개했다.
 - **PR #1** (기능 2 '항상 새 탭으로 열기'): 사용자가 샌드박스에서 확인·승인해 2026-12-15에 main에 머지(`ad3bee7`)하고 `0.17.7-custom.20` 태그와 릴리스를 공개했다. 작업 브랜치 `claude/project-thread-mypiaf`는 지우지 않고 남겨 두었다.
 - **PR #3** (브랜치 `claude/new-group-direction`, 버전 `0.17.7-custom.21`): 기능 1 '새 그룹 만들기'. 사용자가 샌드박스에서 확인해 2026-12-15에 main에 머지(`dce77c7`)하고 `0.17.7-custom.21` 태그와 릴리스를 공개했다. 작업 브랜치는 지우지 않고 남겨 두었다.
 - **PR #6** (브랜치 `claude/close-last-new-tab`, 버전 `0.17.7-custom.22`): '마지막 새 탭을 닫으면 그룹도 닫기'. 사용자가 샌드박스에서 확인해 2026-12-15에 main에 머지(`12019fb`)하고 `0.17.7-custom.22` 태그와 릴리스를 공개했다. 작업 브랜치는 지우지 않고 남겨 두었다.
