@@ -6,7 +6,7 @@
 
 1. 새 PC에서 GitHub Desktop을 열고 저장소에 접근 가능한 GitHub 계정으로 로그인합니다.
 2. `File → Clone repository → URL`에 아래 주소를 넣습니다.
-   `https://github.com/tlatndms2-droid/obsidian-vertical-tabs-custom`
+   `https://github.com/tlatndms2-droid/obsidian-tab-groups-plus`
 3. 새 PC의 작업 폴더를 선택하고 `Clone`을 누릅니다. 기존 다른 프로젝트 폴더를 덮어쓰지 않습니다.
 4. 브랜치가 `main`인지 확인하고 `Fetch origin` 후 업데이트가 있으면 `Pull origin`을 누릅니다.
 5. 내려받은 폴더에서 `HANDOFF.md`를 먼저 읽습니다.
@@ -75,6 +75,6 @@ Copy-Item -LiteralPath manifest.json -Destination dist/manifest.json
 | 최신 검증 화면·전후 측정·파일 해시 | `handoff-assets/custom5/` |
 | 코드와 스타일 | `src/` |
 | 자동 테스트 | `tests/folding-layout.test.mjs` |
-| 설치용 배포 파일 | [custom.5 Release](https://github.com/tlatndms2-droid/obsidian-vertical-tabs-custom/releases/tag/0.17.7-custom.5) |
+| 설치용 배포 파일 | [custom.5 Release](https://github.com/tlatndms2-droid/obsidian-tab-groups-plus/releases/tag/0.17.7-custom.5) |
 
 기획 ZIP은 처음 설계한 기록입니다. ‘구현 착수 가능’, ‘아이콘 없음’ 같은 과거 문구를 현재 남은 작업으로 해석하지 않습니다. 전체 Sandbox, 전체 과거 증거 파일, 원본 디자인 시안은 이 전달 묶음에 포함되지 않습니다. 픽셀 단위 시안 비교가 필요한 새 작업이라면 필요한 참조를 별도로 확보합니다.
