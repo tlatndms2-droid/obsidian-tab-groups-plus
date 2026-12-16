@@ -19,7 +19,7 @@ Updated: 2026-12-16 (Asia/Seoul)
 - 버전 태그/릴리스는 태그 push로만 만들어진다(`.github/workflows/release.yml`, 초안 생성). 사용자는 릴리스 기준으로 버전을 본다.
 
 ### 현재 상태
-- main = `0.17.7-custom.31` (릴리스 공개됨, 2026-12-16).
+- main = `0.17.7-custom.32` (릴리스 공개됨, 2026-12-16).
 - **이름 바꿈 (PR #15, custom.31, 2026-12-16 사용자 결정):** 원본 Vertical Tabs와 기능이 아주 달라져서 플러그인 이름(`manifest.json`의 `name`)을 **Tab Groups Plus**로, GitHub 저장소 이름을 `obsidian-tab-groups-plus`로 바꿨다(예전 주소는 GitHub가 자동으로 넘겨 줌). README는 원본 안내·영상을 빼고 지금 기능 기준 한국어 안내로 다시 썼다. **플러그인 id `vertical-tabs-custom`과 플러그인 폴더 이름은 그대로**다(설정·단축키·BRAT가 이어지게, 사용자 결정). 명령 팔레트 앞머리도 'Tab Groups Plus:'로 바뀐다. 이 PC의 작업 폴더 원격 주소도 새 주소로 바꿨다. BRAT 등록 주소는 사용자가 원하면 새 이름으로 바꾼다. 2026-12-16 main에 머지(`03e3be4`)하고 `0.17.7-custom.31` 태그와 릴리스를 공개했다.
 - **PR #1** (기능 2 '항상 새 탭으로 열기'): 사용자가 샌드박스에서 확인·승인해 2026-12-15에 main에 머지(`ad3bee7`)하고 `0.17.7-custom.20` 태그와 릴리스를 공개했다. 작업 브랜치 `claude/project-thread-mypiaf`는 지우지 않고 남겨 두었다.
 - **PR #3** (브랜치 `claude/new-group-direction`, 버전 `0.17.7-custom.21`): 기능 1 '새 그룹 만들기'. 사용자가 샌드박스에서 확인해 2026-12-15에 main에 머지(`dce77c7`)하고 `0.17.7-custom.21` 태그와 릴리스를 공개했다. 작업 브랜치는 지우지 않고 남겨 두었다.
@@ -35,7 +35,7 @@ Updated: 2026-12-16 (Asia/Seoul)
 - 2026-11-02 커밋(custom.15, `57207da`)에서 원본 기능 대부분을 지웠다. 지금 남은 것은 Folding 탭 그룹, Zen 모드, '오른쪽에 새 그룹과 빈 탭 열기' 명령, 그리고 '항상 새 탭으로 열기'. 원본(oxdc) 업데이트를 그대로 합치기는 사실상 어렵다.
 - 모바일: Folding·새 그룹·새 탭 열기는 데스크톱 전용(코드에서 `Platform.isDesktop` 확인). Zen은 양쪽. `manifest.json`의 `isDesktopOnly`는 false.
 - README.md는 custom.31에서 지금 기능 기준 한국어 안내로 다시 썼다.
-- **예전 이름 정리 (custom.32, 2026-12-16 사용자 결정):** 작성자를 `tlatndms2-droid`로 바꾸고 원작자 후원 버튼(`manifest.json`의 `fundingUrl`, `.github/FUNDING.yml`)과 원본 이슈 양식(`.github/ISSUE_TEMPLATE/`)을 뺐다. 콘솔 경고 앞머리는 `[Tab Groups Plus]`. 원본·옛 파일을 지웠다: `NEWS.md`, `KEYS.txt`, `update-keys.sh`, `version-beta-bump.mjs`(`npm run version:beta`도 뺌), `images/`, `FOLDING_VALIDATION.md`, `Folding_Tab_Group_Planning_Pack.zip`(사용자 기획 원본), `handoff-assets/custom5/`, `NEW_PC_START.md`. 필요하면 지우기 전 커밋 `eb04ef9`에서 되살린다(예: `git show eb04ef9:NEW_PC_START.md`). 플러그인 id·저장 키(`vertical-tabs-custom:...`)·`package.json`의 `name`은 설정이 깨지지 않게 그대로 뒀다.
+- **예전 이름 정리 (custom.32, 2026-12-16 사용자 결정):** 작성자를 `tlatndms2-droid`로 바꾸고 원작자 후원 버튼(`manifest.json`의 `fundingUrl`, `.github/FUNDING.yml`)과 원본 이슈 양식(`.github/ISSUE_TEMPLATE/`)을 뺐다. 콘솔 경고 앞머리는 `[Tab Groups Plus]`. 원본·옛 파일을 지웠다: `NEWS.md`, `KEYS.txt`, `update-keys.sh`, `version-beta-bump.mjs`(`npm run version:beta`도 뺌), `images/`, `FOLDING_VALIDATION.md`, `Folding_Tab_Group_Planning_Pack.zip`(사용자 기획 원본), `handoff-assets/custom5/`, `NEW_PC_START.md`. PR #16으로 2026-12-16 main에 머지(`19e243e`)하고 `0.17.7-custom.32` 태그와 릴리스를 공개했다. 아티팩트 제목·머리말(디자인 문서, 상황판, 아티팩트 모음, 정리 문서)과 이 PC의 프로젝트 CLAUDE.md도 새 이름으로 바꿨다. 필요하면 지우기 전 커밋 `eb04ef9`에서 되살린다(예: `git show eb04ef9:NEW_PC_START.md`). 플러그인 id·저장 키(`vertical-tabs-custom:...`)·`package.json`의 `name`은 설정이 깨지지 않게 그대로 뒀다.
 
 ### 기능 2 '항상 새 탭으로 열기' (PR #1) 구조
 - 코드: `src/services/AlwaysNewTab.ts`, 스타일 `src/styles/AlwaysNewTab.scss`, 설정 키 `alwaysOpenInNewTab`(기본 false, 설정 화면 '탭 열기' 구역).
