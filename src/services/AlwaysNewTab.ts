@@ -72,6 +72,13 @@ export class AlwaysNewTab {
 
 	private get enabled() { return Platform.isDesktop && this.isEnabled(); }
 
+	/** 방향 키(Alt+W/A/S/D)와 빈 탭 다시 쓰기 없이 옵시디언 기본 그대로 fn을 부른다. 사이트 리본·명령은 방향 키를 쓰지 않는다. */
+	runPlain<T>(fn: () => T): T {
+		this.bypass++;
+		try { return fn(); }
+		finally { this.bypass--; }
+	}
+
 	/** 본문 영역(가운데 + 팝아웃 창)의 탭인지. 양쪽 사이드바와 호버 미리보기는 건드리지 않는다. */
 	private isMainLeaf(leaf: WorkspaceLeaf | null | undefined): leaf is WorkspaceLeaf {
 		if (!leaf) return false;
