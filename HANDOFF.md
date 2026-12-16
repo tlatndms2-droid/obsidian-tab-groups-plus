@@ -64,7 +64,7 @@ Updated: 2026-12-16 (Asia/Seoul)
 - 주의: 디자인 페이지에는 방향 키가 그냥 W/A/S/D로 적혀 있지만, 2026-12-14 사용자 결정으로 **모든 곳에서 Alt+W/A/S/D**로 바뀌었다.
 
 ### 함께 보면 좋은 아티팩트 (claude.ai 계정에 저장, 링크로 열기)
-- 디자인 페이지(UI/UX 명세 11쪽, 가장 최신 기획, 12-15 custom.25 반영. 5쪽 = 마지막 새 탭 닫기, 6·7쪽 = web tab, 8·9쪽 = 크롬식 탭 묶음(12-15 크롬 조사 반영)): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
+- 디자인 페이지(UI/UX 명세 12쪽, 가장 최신 기획, 12-16 custom.29 반영. 5쪽 = 마지막 새 탭 닫기, 6·7쪽 = web tab, 8·9쪽 = 크롬식 탭 묶음(12-15 크롬 조사 반영), 10쪽 = 보이지 않으면 재생 멈추기): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
 - Vertical Tabs 상황판(화이트보드): https://claude.ai/artifact/JmV8HRAUbWPTUfxS915GTr
 - 정리 문서(12-14 이후 결정은 미반영, 예전 기록): https://claude.ai/artifact/K7dBdoGj7wGsn9tJRGyKdU
 - 프로젝트 지침 보드: https://claude.ai/artifact/UYeuYaUDnz6hCaZipYBEx1
