@@ -1,13 +1,10 @@
 {
 	"id": "vertical-tabs-custom",
 	"name": "Tab Groups Plus",
-	"version": "0.17.7-custom.31",
+	"version": "0.17.7-custom.32",
 	"minAppVersion": "1.8.7",
 	"description": "탭 그룹 접기·크롬식 묶음, Alt+W/A/S/D로 새 그룹, web tab, 지정 사이트 명령. 대부분 데스크톱 전용.",
-	"author": "oxdc",
-	"authorUrl": "https://github.com/oxdc",
-	"isDesktopOnly": false,
-	"fundingUrl": {
-		"Ko-fi": "https://ko-fi.com/oxdcq"
-	}
+	"author": "tlatndms2-droid",
+	"authorUrl": "https://github.com/tlatndms2-droid",
+	"isDesktopOnly": false
 }

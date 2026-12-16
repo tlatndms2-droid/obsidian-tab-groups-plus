@@ -61,7 +61,7 @@ function pauseLeafMedia(leaf: WorkspaceLeaf) {
 }
 
 function warnPauseFailed(error: unknown) {
-	console.warn("[vertical-tabs-custom] 웹 뷰어 영상을 일시정지하지 못했습니다.", error);
+	console.warn("[Tab Groups Plus] 웹 뷰어 영상을 일시정지하지 못했습니다.", error);
 }
 
 /** 웹 페이지의 모든 프레임. 옵시디언이 Electron remote를 내주지 않거나 페이지가 준비 전이면 undefined(맨 위 프레임만 멈춘다). */
