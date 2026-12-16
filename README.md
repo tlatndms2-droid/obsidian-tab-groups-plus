@@ -1,66 +1,58 @@
-# Vertical Tabs Custom — 프로젝트 인수인계
+# Tab Groups Plus
 
-현재 커스텀 버전: `0.17.7-custom.5`.
-다른 PC에서 이어서 작업하려면 [현재 상태와 남은 작업](HANDOFF.md), [새 PC 시작 안내](NEW_PC_START.md), [검증 기록](FOLDING_VALIDATION.md)을 먼저 읽으세요.
-최초 기획 자료는 [Planning Pack](Folding_Tab_Group_Planning_Pack.zip), 최신 검증 화면은 [handoff-assets/custom5](handoff-assets/custom5/README.md)에 있습니다.
+옵시디언의 탭 그룹을 접고, 묶고, 웹페이지와 문서를 나눠 쓰게 해 주는 개인용 플러그인이에요.
+[Vertical Tabs](https://github.com/oxdc/obsidian-vertical-tabs)(oxdc)에서 갈라져 나왔지만, 세로 탭 목록 같은 원본 기능은 대부분 지웠고 지금은 다른 플러그인이에요.
 
-아래는 기반 프로젝트의 기존 안내입니다.
+- 플러그인 id: `vertical-tabs-custom` (예전 설정·단축키가 이어지도록 id는 그대로 둠)
+- 설치: [BRAT](https://github.com/TfTHacker/obsidian42-brat)에 이 저장소를 등록하거나, [릴리스](../../releases)의 `main.js`, `manifest.json`, `styles.css`를 볼트의 `.obsidian/plugins/vertical-tabs-custom/`에 넣어요.
+- 아래 기능은 모두 **데스크톱 전용**이에요. Zen 모드만 모바일에서도 돼요.
 
-# Vertical Tabs *for Obsidian*
+## 기능
 
-[Subscribe to the Beta Program](https://ko-fi.com/oxdcq) for exclusive early access to the latest updates!
+### 그룹 접기 (Folding)
+- 탭 그룹을 세로 막대로 접고 펼쳐요. 막대에는 그룹 이름과 탭 로고가 보여요.
+- 막대 우클릭: 이름 바꾸기, 그룹 닫기, 새 그룹 만들기.
+- 그룹에 '새 탭' 하나만 남았을 때 그 탭을 닫으면 그룹도 함께 닫혀요.
 
-**Subscription ($1.99/m) is only required to download beta versions. Once installed, you may use it as long as you want.**
+### 새 그룹 만들기와 Alt+W/A/S/D
+- 링크·파일을 **Alt+W/A/S/D를 누른 채 클릭**하면 위·왼쪽·아래·오른쪽에 새 그룹을 만들어 열어요.
+- 접힌 막대 위에서 Alt+W/A/S/D를 누른 채 막대를 클릭해도 그 방향에 새 그룹이 생겨요.
+- 명령: '새 그룹 만들기: 위/아래/왼쪽/오른쪽'.
 
-<video src="https://github.com/user-attachments/assets/caf6bc43-2ed9-4cb8-887d-a205b2f5fe6a" width="500" autoplay></video>
+### 항상 새 탭으로 열기
+- 파일을 열 때 지금 탭을 바꾸지 않고 새 탭으로 열어요. 이미 열린 문서면 그 탭으로 가요.
+- 설정 › 탭 열기에서 켜요.
 
----
+### web tab
+- 웹 뷰어로 여는 웹페이지를 'web tab'으로 지정한 그룹에 모아요. 여러 개면 열 곳을 고르는 창이 떠요.
+- web tab 그룹의 새 탭은 웹 뷰어 기본 페이지로, 거기서 연 문서는 가장 최근 문서 그룹에 열려요.
+- 웹 뷰어 탭이 가려지면(그룹을 접거나 같은 그룹의 다른 탭을 고르면) 영상·소리를 일시정지해요.
+- 탭을 옮기거나 고정해도 사이트 로고가 지구본으로 바뀌지 않아요.
 
-To get started with Vertical Tabs, you can take a quick look at the [feature tour](https://vertical-tabs-docs.oxdc.dev/User-Guide/feature-tour) to get a glimpse of all the features. If you want to jump right in and start using Vertical Tabs, the [quick start](https://vertical-tabs-docs.oxdc.dev/User-Guide/quick-start) guide is a good start point.
+### 크롬식 탭 묶음
+- 한 그룹 안의 탭 몇 개에 이름과 색을 붙여 묶어요. Ctrl·Shift+클릭으로 여러 탭을 골라 한 번에 묶어요.
+- 이름표 클릭 = 접기, 우클릭 = 이름·색·버튼 창. 탭이나 이름표를 끌어 넣고 빼고 옮겨요.
+- 명령: '묶음에 새 탭 추가', '묶음 닫기'.
 
-Productive users of Obsidian often find themselves juggling a large number of open notes, and the default horizontal tab layout can make it challenging to locate and switch between them. As more notes are opened, tabs become narrower, making titles harder to read. This can lead to decreased productivity and increased frustration.
+### 지정 사이트 명령어화
+- 설정 › 사이트에 이름과 주소를 적으면 명령 '사이트 열기: 이름'이 생겨요. 단축키는 옵시디언 설정 › 단축키에서 걸어요.
+- 리본을 켜면 왼쪽 리본에 그 사이트 로고가 놓여요. 손잡이를 끌어 순서를 바꿔요.
+- 같은 주소가 이미 열려 있으면 그 탭으로 가요.
 
-Vertical Tabs offers a solution by introducing a vertical list of tabs, allowing users to [group](https://vertical-tabs-docs.oxdc.dev/Features/tab-groups) and [organize](https://vertical-tabs-docs.oxdc.dev/User-Guide/Basic-Usage/navigation) tabs for more efficient navigation.
+### Zen 모드
+- 지금 문서 그룹만 보여 줘요. 명령 'Toggle zen mode'.
 
-As *the* workspace manager for Obsidian, Vertical Tabs provides many handy features like [per-tab zooming](https://vertical-tabs-docs.oxdc.dev/Features/per-tab-zooming), [zen mode](https://vertical-tabs-docs.oxdc.dev/Features/zen-mode), [tab history browser](https://vertical-tabs-docs.oxdc.dev/Features/tab-history-browser), and an [extended keyboard tab switcher](https://vertical-tabs-docs.oxdc.dev/Features/extended-keyboard-tab-switcher). Additionally, it supports [advanced tab navigation](https://vertical-tabs-docs.oxdc.dev/Features/advanced-tab-navigation) with customizable presets, such as [IDE mode](https://vertical-tabs-docs.oxdc.dev/User-Guide/Advanced/Tab-Navigation/IDE-mode), which delivers a VSCode-like experience with [ephemeral tabs](https://vertical-tabs-docs.oxdc.dev/Features/ephemeral-tabs) and automatic [tab deduplication](https://vertical-tabs-docs.oxdc.dev/Features/tab-deduplication). Users can also create personalized [tab navigation strategies](https://vertical-tabs-docs.oxdc.dev/User-Guide/Advanced/Tab-Navigation/custom-strategy) for finer control.
+## 개발
 
-<p align="center" style="text-align: center;">
-  <a href="https://obsidian.md/plugins?id=vertical-tabs" style="text-decoration: none;">
-    <img
-      alt="Install"
-      src="https://img.shields.io/badge/Install-blue?style=for-the-badge&logo=obsidian&logoColor=white"
-      style="display: inline-block;"
-    />
-  </a>
-  <a href="https://vertical-tabs-docs.oxdc.dev" style="text-decoration: none;">
-    <img
-      alt="Documentation"
-      src="https://img.shields.io/badge/Documentation-darkviolet?style=for-the-badge&logo=readthedocs&logoColor=white"
-      style="display: inline-block;"
-    >
-  </a>
-  <a href="https://vertical-tabs-docs.oxdc.dev/roadmap" style="text-decoration: none;">
-    <img
-      alt="Roadmap"
-      src="https://img.shields.io/badge/Roadmap-purple?style=for-the-badge&logo=git&logoColor=white"
-      style="display: inline-block;"
-    >
-  </a>
-  <a href="https://github.com/oxdc/obsidian-vertical-tabs" style="text-decoration: none;">
-    <img
-      alt="Github Repo"
-      src="https://img.shields.io/badge/GitHub%20Repo-7037C8?style=for-the-badge&logo=GitHub&logoColor=white"
-      style="display: inline-block;"
-    />
-  </a>
-  <a href="https://ko-fi.com/oxdcq" style="text-decoration: none;">
-    <img
-      alt="Support"
-      src="https://img.shields.io/badge/Support-orange?style=for-the-badge&logo=ko-fi&logoColor=white"
-      style="display: inline-block;"
-    />
-  </a>
-</p>
+```
+npm install
+npm run build              # dist/에 main.js, manifest.json, styles.css
+node --test tests/*.test.mjs
+```
 
-![Screenshot](./images/hero.png)
+- 지금 상태와 남은 작업: [HANDOFF.md](HANDOFF.md)
+- 릴리스는 버전 태그(`0.17.7-custom.N`)를 푸시하면 GitHub가 빌드해 초안을 만들어요.
 
+## 라이선스
+
+MIT. 원본 Vertical Tabs의 저작권 표시는 [LICENSE](LICENSE)에 그대로 있어요.

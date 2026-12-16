@@ -33,7 +33,7 @@ Updated: 2026-12-16 (Asia/Seoul)
 - **PR #14** (브랜치 `claude/site-commands`, 버전 `0.17.7-custom.30`): 기능 5 '지정 사이트 명령어화'(디자인 11쪽). 설정 '사이트' 칸에 이름+주소를 적으면 명령 '사이트 열기: 이름'이 생기고(기본 단축키 없음), 리본 스위치를 켜면 왼쪽 리본에 사이트 로고(파비콘, 못 받으면 이름 첫 글자)가 놓인다. 웹 뷰어로 열고 web tab 규칙을 따른다(web tab이 없으면 지금 그룹에 새 탭, 보고 있는 탭이 빈 탭이면 그 탭에). 같은 주소가 이미 열려 있으면 그 탭으로 이동(처음 열었을 때 넘어간 주소, 예: naver.com → www.naver.com도 같게 봄, 키 `landing`). 손잡이를 끌어 순서 바꾸기 = 리본 순서. 데이터 `sites`(기본 [], 로고는 data URL로 저장, 100KB까지). 리본은 옵시디언 내부 `leftRibbon`을 쓰므로 구조가 다르면 리본만 건너뛴다. 코드: `src/services/SiteCommands.ts`·`SiteLayout.ts`·`SiteSettings.ts`, `src/styles/SiteCommands.scss`. 데스크톱 전용. 다른 세션의 코드 리뷰 8개를 반영했다(`866ca6e`, 리뷰 보고서: 공유 노트 폴더의 `pr14-review.md`). Claude가 샌드박스에서 CDP와 computer use(실제 설정 창에서 손잡이 끌기)로 확인했다. 단축키를 걸어 눌러 보기, 팝아웃 창, 재시작 뒤 동작은 릴리스 뒤 사용자가 직접 확인했다(2026-12-16). 2026-12-16 main에 머지(`509dfda`)하고 `0.17.7-custom.30` 태그와 릴리스를 공개했다. 작업 브랜치는 지우지 않고 남겨 두었다. 이 PC에서는 작업 폴더 상위의 `vtc-site-commands` 클론에서 개발했다.
 - 2026-11-02 커밋(custom.15, `57207da`)에서 원본 기능 대부분을 지웠다. 지금 남은 것은 Folding 탭 그룹, Zen 모드, '오른쪽에 새 그룹과 빈 탭 열기' 명령, 그리고 '항상 새 탭으로 열기'. 원본(oxdc) 업데이트를 그대로 합치기는 사실상 어렵다.
 - 모바일: Folding·새 그룹·새 탭 열기는 데스크톱 전용(코드에서 `Platform.isDesktop` 확인). Zen은 양쪽. `manifest.json`의 `isDesktopOnly`는 false.
-- README.md(custom.5 기준), NEW_PC_START.md(custom.5 기준)는 최신이 아니다.
+- README.md는 custom.31에서 지금 기능 기준 한국어 안내로 다시 썼다. NEW_PC_START.md(custom.5 기준)는 최신이 아니다.
 
 ### 기능 2 '항상 새 탭으로 열기' (PR #1) 구조
 - 코드: `src/services/AlwaysNewTab.ts`, 스타일 `src/styles/AlwaysNewTab.scss`, 설정 키 `alwaysOpenInNewTab`(기본 false, 설정 화면 '탭 열기' 구역).
@@ -132,7 +132,7 @@ The following cross-PC handoff section is the historical custom.5 baseline.
 
 이 프로젝트는 기존 Obsidian Vertical Tabs를 확장한 **Vertical Tabs Custom**입니다. 실제 Tab Group 구조를 유지하면서, 좌우 영역을 세로바로 접고 펼치는 기능을 개발했습니다.
 
-- 저장소: https://github.com/tlatndms2-droid/obsidian-vertical-tabs-custom
+- 저장소: https://github.com/tlatndms2-droid/obsidian-tab-groups-plus
 - 작업 브랜치: `main`. 인수인계 직전 코드 기준: `10056ec6d6114c03638d7d618eb7b24e0ee17228`.
 - 현재 버전: `0.17.7-custom.5`. 공개 Release와 `main.js`, `manifest.json`, `styles.css` 자산 등록을 2026-09-21 GitHub API로 확인했습니다. 자산 재다운로드는 하지 않았습니다.
 - 새 PC에서는 [NEW_PC_START.md](NEW_PC_START.md)를 읽습니다. 아래의 이전 PC 절대경로는 참고 기록이며 새 PC에서 그대로 사용하지 않습니다.
