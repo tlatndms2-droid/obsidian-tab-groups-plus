@@ -82,3 +82,10 @@ test("묶음 통째로 옮기기: 다른 묶음 한가운데면 그 묶음 뒤�
 	assert.deepEqual(moveRunTo(["a1", "a2", "b1", "b2", "x"], ["a1", "a2"], 3, groupOf), ["b1", "b2", "a1", "a2", "x"]);
 	assert.deepEqual(moveRunTo(["x", "b1", "b2"], ["a1", "a2"], 2, groupOf), ["x", "b1", "b2", "a1", "a2"]);
 });
+test("고른 탭 닫기: 고른 탭만 닫고, 다른 탭들 닫기는 고르지 않은 탭만 닫는다. 고정 탭은 둘 다 건너뛴다", async () => {
+  const { selectedCloseTargets } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  const pinned = set("p1", "p2");
+  const row = ["p1", "a", "p2", "b", "c", "d"];
+  assert.deepEqual(selectedCloseTargets(row, set("a", "p2", "c"), id => pinned.has(id)), { close: ["a", "c"], others: ["b", "d"] });
+  assert.deepEqual(selectedCloseTargets(["p1", "p2"], set("p1", "p2"), id => pinned.has(id)), { close: [], others: [] });
+});
