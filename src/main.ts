@@ -10,13 +10,17 @@ import { TabBundle, TabBundleData } from "./services/TabBundle";
 import { isBundleColor } from "./services/TabBundleLayout";
 import { registerWebViewFavicon } from "./services/WebViewFavicon";
 import { registerPauseHiddenMedia } from "./services/PauseHiddenMedia";
+import { SiteCommands } from "./services/SiteCommands";
+import { SiteData, parseSites } from "./services/SiteLayout";
+import { displaySiteSettings } from "./services/SiteSettings";
 
-interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string; tabBundles: TabBundleData[]; }
+interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string; tabBundles: TabBundleData[]; sites: SiteData[]; }
 export default class FoldingZenPlugin extends Plugin {
- settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false, alwaysOpenInNewTab: false, webTabEnabled: false, webTabGroups: [], webTabColor: "", tabBundles: [] };
+ settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false, alwaysOpenInNewTab: false, webTabEnabled: false, webTabGroups: [], webTabColor: "", tabBundles: [], sites: [] };
  alwaysNewTab: AlwaysNewTab | null = null;
  webTab: WebTab | null = null;
  tabBundle: TabBundle | null = null;
+ siteCommands: SiteCommands | null = null;
  folding: FoldingTabGroups | null = null;
  private buttons = new Map<WorkspaceLeaf, { view: ItemView; element: HTMLElement }>();
  private lastMainLeaf: WorkspaceLeaf | null = null;
@@ -36,6 +40,8 @@ export default class FoldingZenPlugin extends Plugin {
   if (typeof savedColor === "string" && /^#[0-9a-f]{6}$/i.test(savedColor)) this.settings.webTabColor = savedColor;
   // 크롬식 탭 묶음. 예전 data.json에는 없으므로 빈 목록이 기본값이다. 모양이 맞지 않는 항목은 버린다.
   this.settings.tabBundles = parseTabBundles((saved as { tabBundles?: unknown } | null)?.tabBundles);
+  // 지정 사이트. 예전 data.json에는 없으므로 빈 목록이 기본값이다.
+  this.settings.sites = parseSites((saved as { sites?: unknown } | null)?.sites);
   localStorageService.init(this.app); groupNames.load();
   if (Platform.isDesktop) {
    this.folding = new FoldingTabGroups(this);
@@ -54,6 +60,9 @@ export default class FoldingZenPlugin extends Plugin {
    registerWebViewFavicon(this);
    // 같은 그룹에서 다른 탭을 골라 웹 뷰어가 가려지면 영상을 일시정지한다. 그룹 접기는 Folding에서 처리한다.
    registerPauseHiddenMedia(this);
+   // 지정 사이트 명령어화: 사이트마다 명령·리본 아이콘. 리본·명령은 방향 키를 쓰지 않는다.
+   const alwaysNewTab = this.alwaysNewTab;
+   this.siteCommands = new SiteCommands(this, this.settings, () => this.saveSettings(), fn => alwaysNewTab.runPlain(fn));
   }
   this.addCommand({ id: "toggle-zen-mode", name: "Toggle zen mode", callback: () => { void this.toggleZen(); } });
   // '오른쪽'은 예전 명령 id(new-group-right)를 그대로 써서, 걸어 둔 단축키가 이어지게 한다.
@@ -122,7 +131,7 @@ export default class FoldingZenPlugin extends Plugin {
   }
  }
  onunload() {
-  this.disposed = true; this.folding?.dispose(); this.alwaysNewTab?.dispose(); this.webTab?.dispose(); this.tabBundle?.dispose();
+  this.disposed = true; this.folding?.dispose(); this.alwaysNewTab?.dispose(); this.webTab?.dispose(); this.tabBundle?.dispose(); this.siteCommands?.dispose();
   for (const {element} of this.buttons.values()) element.remove();
   for (const el of this.marked) el.classList.remove("vt-zen-path");
   this.app.workspace.rootSplit.containerEl.removeClass("vt-zen-root", "vt-zen-hide-tabs");
@@ -170,5 +179,6 @@ class FocusSettings extends PluginSettingTab {
     colorPicker?.setValue(DEFAULT_PICKER_COLOR);
     await this.plugin.webTab?.setColor("");
    }));
+  displaySiteSettings(this.containerEl, this.plugin.siteCommands);
  }
 }

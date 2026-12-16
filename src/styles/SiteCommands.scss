@@ -1,0 +1,38 @@
+// 지정 사이트 명령어화: 리본 로고와 설정 줄 (디자인 11·12쪽)
+.vt-site-logo {
+ display: block;
+ width: var(--icon-size, 16px);
+ height: var(--icon-size, 16px);
+ object-fit: contain;
+ border-radius: 3px;
+}
+
+// 로고를 못 받았을 때: 색 동그라미 안에 이름 첫 글자
+.vt-site-initial {
+ display: flex;
+ align-items: center;
+ justify-content: center;
+ border-radius: 50%;
+ background: var(--vt-site-color, var(--interactive-accent));
+ color: #ffffff;
+ font-size: calc(var(--icon-size, 16px) * 0.62);
+ font-weight: 700;
+ line-height: 1;
+}
+
+.vt-site-row {
+ gap: 8px;
+ .vt-site-handle {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+  cursor: grab;
+  --icon-size: 16px;
+ }
+ .setting-item-name { display: flex; align-items: center; }
+ .vt-site-row-logo { display: flex; margin-right: 8px; --icon-size: 18px; }
+ .setting-item-description.mod-warning { color: var(--text-error); }
+ .vt-site-url { width: 220px; }
+ &.is-dragging { opacity: 0.5; }
+ &.is-drop-target { box-shadow: inset 0 2px 0 var(--interactive-accent); }
+}
