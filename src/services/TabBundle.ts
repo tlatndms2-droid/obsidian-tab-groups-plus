@@ -370,7 +370,18 @@ export class TabBundle {
 			const last = items[items.length - 1];
 			if (last) x = last.getBoundingClientRect().right;
 		}
-		return x === null ? rect : { ...rect, x: x - rect.width / 2 };
+		const fixed = this.withVisibleHeight(tabs, rect, visible);
+		return x === null ? fixed : { ...fixed, x: x - fixed.width / 2 };
+	}
+
+	/** 옵시디언은 숨긴 탭(접힌 묶음)의 크기 0을 그대로 써서 세로 줄 높이가 0이 된다. 보이는 탭의 높이를 빌린다. */
+	private withVisibleHeight(tabs: Tabs, rect: DropRect, visible: (el: Element) => boolean): DropRect {
+		if (rect.height > 0) return rect;
+		const shown = tabs.children.find(child => visible(child.tabHeaderEl));
+		const source = shown?.tabHeaderEl ?? tabs.tabsInnerEl;
+		if (!source) return rect;
+		const box = source.getBoundingClientRect();
+		return { ...rect, y: box.y, height: box.height };
 	}
 
 	private onBundleDragOver(event: DragEvent) {
