@@ -1195,27 +1195,31 @@ class BundlePreview {
 	private el: HTMLElement | null = null;
 	private showTimer = 0;
 	private hideTimer = 0;
+	/** 타이머를 건 창. 팝아웃 창의 타이머 번호는 그 창에서만 지울 수 있다. */
+	private win: Window = window;
 
 	schedule(label: HTMLElement, bundle: TabBundleData, members: () => WorkspaceLeaf[], open: (leaf: WorkspaceLeaf) => void) {
 		this.hide();
 		const win = label.win;
+		this.win = win;
 		this.showTimer = win.setTimeout(() => { if (label.isConnected) this.show(label, bundle, members(), open); }, 500);
 	}
 
 	leaveSoon() {
-		window.clearTimeout(this.showTimer);
+		this.win.clearTimeout(this.showTimer);
 		if (!this.el) return;
-		this.hideTimer = window.setTimeout(() => this.hide(), 150);
+		this.hideTimer = this.win.setTimeout(() => this.hide(), 150);
 	}
 
 	hide() {
-		window.clearTimeout(this.showTimer);
-		window.clearTimeout(this.hideTimer);
+		this.win.clearTimeout(this.showTimer);
+		this.win.clearTimeout(this.hideTimer);
 		this.el?.remove();
 		this.el = null;
 	}
 
 	private show(label: HTMLElement, bundle: TabBundleData, members: WorkspaceLeaf[], open: (leaf: WorkspaceLeaf) => void) {
+		this.el?.remove();
 		if (!members.length) return;
 		const doc = label.ownerDocument;
 		const rect = label.getBoundingClientRect();
@@ -1232,7 +1236,7 @@ class BundlePreview {
 			row.createSpan({ cls: "vt-bundle-preview-title", text: leaf.getDisplayText() });
 			row.addEventListener("click", () => { this.hide(); open(leaf); });
 		}
-		el.addEventListener("mouseenter", () => window.clearTimeout(this.hideTimer));
+		el.addEventListener("mouseenter", () => this.win.clearTimeout(this.hideTimer));
 		el.addEventListener("mouseleave", () => this.leaveSoon());
 		this.el = el;
 	}
