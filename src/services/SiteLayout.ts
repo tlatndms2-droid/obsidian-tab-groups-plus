@@ -2,8 +2,11 @@
  * 지정 사이트 명령어화에서 쓰는 순수 규칙(옵시디언 없이 시험할 수 있게 따로 둔다).
  */
 
-/** data.json에 저장하는 사이트 하나. favicon은 받아 둔 로고(data: 주소), 못 받았으면 빈 값. */
-export type SiteData = { id: string; name: string; url: string; ribbon: boolean; favicon: string };
+/**
+ * data.json에 저장하는 사이트 하나. favicon은 받아 둔 로고(data: 주소), 못 받았으면 빈 값.
+ * landing은 이 기능으로 처음 열었을 때 사이트가 넘겨 준 주소(예: naver.com → www.naver.com). 없으면 빈 값.
+ */
+export type SiteData = { id: string; name: string; url: string; ribbon: boolean; favicon: string; landing: string };
 
 /** 예전 data.json에는 sites가 없으므로 빈 목록이 기본값이다. 모양이 맞지 않는 항목은 버리고, 빠진 값은 기본값으로 채운다. */
 export function parseSites(value: unknown): SiteData[] {
@@ -19,6 +22,7 @@ export function parseSites(value: unknown): SiteData[] {
 			url: typeof item.url === "string" ? item.url : "",
 			ribbon: item.ribbon === true,
 			favicon: typeof item.favicon === "string" && item.favicon.startsWith("data:image/") ? item.favicon : "",
+			landing: typeof item.landing === "string" ? normalizeUrl(item.landing) ?? "" : "",
 		});
 	}
 	return sites;
@@ -28,7 +32,7 @@ export function parseSites(value: unknown): SiteData[] {
 export function normalizeUrl(raw: string): string | null {
 	const text = raw.trim();
 	if (!text) return null;
-	const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/:]+:\d+(\/|$)/.test(text) ? text : `https://${text}`;
+	const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/:]+:\d+([/?#]|$)/.test(text) ? text : `https://${text}`;
 	try {
 		const url = new URL(withScheme);
 		if (url.protocol !== "http:" && url.protocol !== "https:") return null;
@@ -49,6 +53,14 @@ export function sameUrl(registered: string, current: string | undefined): boolea
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * 탭이 이 사이트를 보여 주고 있는지: 등록한 주소와 똑같거나, 처음 열 때 사이트가 넘겨 준 주소와 똑같을 때 (사용자 결정 12-16).
+ * 탭 안에서 다른 페이지로 옮겨 갔으면 같은 사이트로 보지 않는다.
+ */
+export function showsSite(site: Pick<SiteData, "url" | "landing">, current: string | undefined): boolean {
+	return sameUrl(site.url, current) || (!!site.landing && sameUrl(site.landing, current));
 }
 
 /** 이름과 주소가 모두 있어야 명령·리본을 만든다. */

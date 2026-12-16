@@ -19,7 +19,7 @@ function drawSiteSettings(container: HTMLElement, sites: SiteCommands | null, re
 		new Setting(container).setDesc("데스크톱 전용 기능입니다.");
 		return;
 	}
-	new Setting(container).setDesc("자주 가는 사이트를 등록하면 명령 '사이트 열기: 이름'이 생기고, 리본을 켜면 왼쪽 리본에 그 사이트 로고가 놓여요. 웹 뷰어로 열리고 web tab 규칙을 따라요. 단축키는 옵시디언 설정 › 단축키에서 걸 수 있어요. 손잡이를 끌어 순서(리본 순서)를 바꿔요.");
+	new Setting(container).setDesc("자주 가는 사이트를 등록하면 명령 '사이트 열기: 이름'이 생기고, 리본을 켜면 왼쪽 리본에 그 사이트 로고가 놓여요. 웹 뷰어로 열리고 web tab 규칙을 따라요. 단축키는 옵시디언 설정 › 단축키에서 걸 수 있어요. 손잡이를 끌어 순서(리본 순서)를 바꿔요. 리본에서 직접 끌어 옮겨도 설정을 바꾸면 이 순서로 돌아가요.");
 	const list = container.createDiv({ cls: "vt-site-list" });
 	const logos = new Map<SiteData, HTMLElement>();
 	sites.onFavicon = site => { const logo = logos.get(site); if (logo?.isConnected) renderLogo(logo, site); };
@@ -89,7 +89,7 @@ function drawSiteSettings(container: HTMLElement, sites: SiteCommands | null, re
 		});
 	});
 	new Setting(container).addButton(button => button.setButtonText("+ 사이트 추가").onClick(() => {
-		sites.sites.push({ id: newSiteId(sites.sites), name: "", url: "", ribbon: false, favicon: "" });
+		sites.sites.push({ id: newSiteId(sites.sites), name: "", url: "", ribbon: false, favicon: "", landing: "" });
 		sites.changed(true);
 		redisplay();
 	}));
