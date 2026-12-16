@@ -1,6 +1,6 @@
 import { Menu, MenuItem, Platform, Plugin, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, debounce, setIcon } from "obsidian";
 import { around } from "monkey-around";
-import { BUNDLE_COLORS, BundleColor, bundleAfterDrop, contiguousOrder, gatherOrder, homeGroup, moveRunTo, nearestOutside, nextBundleColor, placeAfter, rangeBetween } from "./TabBundleLayout";
+import { BUNDLE_COLORS, BundleColor, bundleAfterDrop, contiguousOrder, gatherOrder, homeGroup, moveRunTo, nearestOutside, nextBundleColor, placeAfter, rangeBetween, selectedCloseTargets } from "./TabBundleLayout";
 
 /*
  * 크롬식 탭 묶음 (기능 4 ①단계, 디자인 8·9쪽): 한 그룹(탭 줄) 안에서 탭 몇 개에 색과 이름을 붙여 묶는다.
@@ -566,17 +566,16 @@ export class TabBundle {
 			const title = i18n.t(key);
 			return items.find(item => item.section === "close" && item.titleEl?.textContent === title);
 		};
-		const selected = new Set(targets);
-		const closeTargets = targets.filter(leaf => !isPinned(leaf));
+		const { close, others } = selectedCloseTargets(tabs.children, new Set(targets), isPinned);
 		const closeItem = find("interface.menu.close");
-		if (closeItem) {
-			if (closeTargets.length) closeItem.onClick(() => this.closeLeaves(closeTargets, tabs));
-			else closeItem.setDisabled(true);
-		}
+		if (!closeItem) {
+			// 옵시디언이 메뉴 글자나 구조를 바꾸면 여기로 온다. 그때 '닫기'는 우클릭한 탭 하나만 닫으므로 알 수 있게 남긴다.
+			console.warn("[Tab Groups Plus] 탭 메뉴의 '닫기' 항목을 찾지 못해, 고른 탭 전체 닫기를 쓸 수 없어요.");
+		} else if (close.length) closeItem.onClick(() => this.closeLeaves(close, tabs));
+		else closeItem.setDisabled(true);
 		const othersItem = find("interface.menu.close-others");
 		if (othersItem) {
-			const rest = tabs.children.filter(leaf => !selected.has(leaf) && !isPinned(leaf));
-			if (rest.length) othersItem.onClick(() => this.closeLeaves(rest, tabs));
+			if (others.length) othersItem.onClick(() => this.closeLeaves(others, tabs));
 			else othersItem.setDisabled(true);
 		}
 	}

@@ -123,3 +123,14 @@ export function moveRunTo(ids: readonly string[], moving: readonly string[], ind
 	}
 	return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
 }
+
+/**
+ * 여러 탭을 고른 채 '닫기'·'다른 탭들 닫기'를 눌렀을 때 닫을 탭 (디자인 12쪽). 고정 탭은 어느 쪽에서도 닫지 않는다.
+ * close = 고른 탭(탭 줄 순서), others = 같은 탭 줄에서 고르지 않은 탭.
+ */
+export function selectedCloseTargets<T>(row: readonly T[], selected: ReadonlySet<T>, isPinned: (item: T) => boolean): { close: T[]; others: T[] } {
+	return {
+		close: row.filter(item => selected.has(item) && !isPinned(item)),
+		others: row.filter(item => !selected.has(item) && !isPinned(item)),
+	};
+}
