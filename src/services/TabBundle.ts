@@ -1,4 +1,4 @@
-import { Menu, MenuItem, Platform, Plugin, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, WorkspaceWindow, debounce, setIcon } from "obsidian";
+import { Menu, MenuItem, Platform, Plugin, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, debounce, setIcon } from "obsidian";
 import { around } from "monkey-around";
 import { BUNDLE_COLORS, BundleColor, bundleAfterDrop, contiguousOrder, gatherOrder, homeGroup, moveRunTo, nearestOutside, nextBundleColor, placeAfter, rangeBetween } from "./TabBundleLayout";
 
@@ -220,7 +220,8 @@ export class TabBundle {
 	private isMainTabs(parent: WorkspaceParent | null | undefined): parent is Tabs {
 		if (!(parent instanceof WorkspaceTabs)) return false;
 		const root = parent.getRoot();
-		return root === this.plugin.app.workspace.rootSplit || root instanceof WorkspaceWindow;
+		// 팝아웃 창의 탭 줄은 getRoot()가 WorkspaceWindow가 아니라 그 위의 floatingSplit을 돌려준다.
+		return root === this.plugin.app.workspace.rootSplit || root === this.plugin.app.workspace.floatingSplit;
 	}
 
 	private mainTabs(): Tabs[] {
