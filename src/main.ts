@@ -7,16 +7,16 @@ import { groupNames } from "./services/GroupNames";
 import { AlwaysNewTab } from "./services/AlwaysNewTab";
 import { WEB_TAB_ICON, WebTab } from "./services/WebTab";
 import { TabBundle, TabBundleData } from "./services/TabBundle";
-import { isBundleColor } from "./services/TabBundleLayout";
+import { ClosedBundle, isBundleColor, parseClosedBundles } from "./services/TabBundleLayout";
 import { registerWebViewFavicon } from "./services/WebViewFavicon";
 import { registerPauseHiddenMedia } from "./services/PauseHiddenMedia";
 import { SiteCommands } from "./services/SiteCommands";
 import { SiteData, parseSites } from "./services/SiteLayout";
 import { displaySiteSettings } from "./services/SiteSettings";
 
-interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string; tabBundles: TabBundleData[]; sites: SiteData[]; }
+interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string; tabBundles: TabBundleData[]; closedTabBundles: ClosedBundle[]; sites: SiteData[]; }
 export default class FoldingZenPlugin extends Plugin {
- settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false, alwaysOpenInNewTab: false, webTabEnabled: false, webTabGroups: [], webTabColor: "", tabBundles: [], sites: [] };
+ settings: Settings = { foldingAnimation: true, zenMode: false, showActiveTabsInZenMode: false, alwaysOpenInNewTab: false, webTabEnabled: false, webTabGroups: [], webTabColor: "", tabBundles: [], closedTabBundles: [], sites: [] };
  alwaysNewTab: AlwaysNewTab | null = null;
  webTab: WebTab | null = null;
  tabBundle: TabBundle | null = null;
@@ -40,6 +40,8 @@ export default class FoldingZenPlugin extends Plugin {
   if (typeof savedColor === "string" && /^#[0-9a-f]{6}$/i.test(savedColor)) this.settings.webTabColor = savedColor;
   // 크롬식 탭 묶음. 예전 data.json에는 없으므로 빈 목록이 기본값이다. 모양이 맞지 않는 항목은 버린다.
   this.settings.tabBundles = parseTabBundles((saved as { tabBundles?: unknown } | null)?.tabBundles);
+  // 닫은 묶음 목록(다시 열기용, 최근 20개). 예전 data.json에는 없으므로 빈 목록이 기본값이다.
+  this.settings.closedTabBundles = parseClosedBundles((saved as { closedTabBundles?: unknown } | null)?.closedTabBundles);
   // 지정 사이트. 예전 data.json에는 없으므로 빈 목록이 기본값이다.
   this.settings.sites = parseSites((saved as { sites?: unknown } | null)?.sites);
   localStorageService.init(this.app); groupNames.load();
@@ -52,10 +54,16 @@ export default class FoldingZenPlugin extends Plugin {
    this.webTab.refreshBars = () => folding.updateBars();
    // 막대는 web tab보다 먼저 만들어지므로, 이어 붙인 뒤 한 번 다시 그린다.
    folding.updateBars();
-   this.register(registerNativeGroupVisibilityMenu(this.app, this.folding, this.webTab));
+   this.register(registerNativeGroupVisibilityMenu(this.app, this.folding, this.webTab, () => this.tabBundle));
    // 항상 새 탭으로 열기: 설정값을 매번 읽으므로 켜고 끄면 바로 적용된다.
    this.alwaysNewTab = new AlwaysNewTab(this, () => this.settings.alwaysOpenInNewTab);
    this.tabBundle = new TabBundle(this, this.settings, () => this.saveSettings());
+   const tabBundle = this.tabBundle;
+   const webTab = this.webTab;
+   // 다시 연 묶음은 닫기 전 그룹 모습 그대로 열어야 하므로 web tab의 그룹 옮기기를 건너뛴다.
+   tabBundle.openPlain = open => webTab.runPlain(open);
+   // Folding 막대의 '그룹 닫기'로 묶음이 통째로 닫혀도 닫은 묶음 목록에 남긴다.
+   folding.beforeCloseGroups = leaves => tabBundle.rememberClosingLeaves(leaves);
    // 웹 뷰어는 데스크톱에만 있다. 탭을 고정·이동해도 사이트 로고가 지구본으로 바뀌지 않게 한다.
    registerWebViewFavicon(this);
    // 같은 그룹에서 다른 탭을 골라 웹 뷰어가 가려지면 영상을 일시정지한다. 그룹 접기는 Folding에서 처리한다.

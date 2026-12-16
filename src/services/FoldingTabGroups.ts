@@ -67,6 +67,8 @@ export class FoldingTabGroups {
 	private barKeys?: BarDirectionKeys;
 	/** web tab 지정 메뉴를 막대 우클릭 메뉴에 넣으려고 main에서 넘겨준다. */
 	webTab?: WebTab;
+	/** 그룹을 통째로 닫기 직전에 부른다. 탭 묶음이 닫은 묶음 목록에 남기려고 쓴다. */
+	beforeCloseGroups?: (leaves: WorkspaceLeaf[]) => void;
 
 	constructor(private plugin: Plugin) {
 		if (Platform.isMobile) return;
@@ -460,13 +462,15 @@ export class FoldingTabGroups {
 		if (!group || !root) return false;
 		const groupsInWindow = this.bundles.filter(bundle => bundle.root === root).flatMap(bundle => bundle.groups);
 		if (groupsInWindow.length < 2) return false;
-		this.closeGroups([group]);
+		this.closeGroups([group], false);
 		return true;
 	}
-	private closeGroups(groups: Node[]) {
+	/** saveBundles: 사용자가 '그룹 닫기'로 닫을 때만 그 안의 탭 묶음을 닫은 묶음 목록에 남긴다 (마지막 빈 탭 정리는 제외). */
+	private closeGroups(groups: Node[], saveBundles = true) {
 		this.closingGroup = true;
 		try {
 			const leaves = groups.flatMap(group => [...group.children] as unknown as WorkspaceLeaf[]);
+			if (saveBundles) this.beforeCloseGroups?.(leaves);
 			for (const leaf of leaves) leaf.detach();
 		}
 		finally { this.closingGroup = false; }

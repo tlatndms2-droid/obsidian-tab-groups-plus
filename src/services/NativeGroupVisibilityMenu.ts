@@ -2,6 +2,7 @@ import { App, Menu, MenuItem, MenuPositionDef, WorkspaceParent } from "obsidian"
 import { around } from "monkey-around";
 import type { FoldingTabGroups } from "./FoldingTabGroups";
 import type { WebTab } from "./WebTab";
+import type { TabBundle } from "./TabBundle";
 
 
 function isTabListMenu(menu: Menu) {
@@ -12,7 +13,7 @@ function isTabListMenu(menu: Menu) {
 	);
 }
 
-export function registerNativeGroupVisibilityMenu(app: App, folding: FoldingTabGroups | null = null, webTab: WebTab | null = null) {
+export function registerNativeGroupVisibilityMenu(app: App, folding: FoldingTabGroups | null = null, webTab: WebTab | null = null, tabBundle: () => TabBundle | null = () => null) {
 	const insertedMenus = new WeakSet<Menu>();
 	let invokingDocument: Document | undefined;
 	/** ∨ 버튼을 누른 탭 그룹의 화면 요소. web tab 지정 메뉴가 어느 그룹 것인지 알려고 기록한다. */
@@ -42,10 +43,12 @@ export function registerNativeGroupVisibilityMenu(app: App, folding: FoldingTabG
 		if (folding) menu.addItem(item => item.setSection("close").setTitle("Folding Tab Group Mode").setChecked(folding.enabled).onClick(() => folding.setEnabled(!folding.enabled)));
 		const groupEl = invokingGroupEl;
 		invokingGroupEl = null;
-		if (webTab && groupEl) {
+		if (groupEl) {
 			let group: WorkspaceParent | undefined;
 			app.workspace.iterateAllLeaves(leaf => { if (!group && leaf.parent?.containerEl === groupEl) group = leaf.parent; });
-			if (group) webTab.addMenuItem(menu, [group], () => "", "close");
+			if (group && webTab) webTab.addMenuItem(menu, [group], () => "", "close");
+			// 닫은 탭 묶음 다시 열기 (디자인 10쪽). 닫은 묶음이 없으면 넣지 않는다.
+			if (group) tabBundle()?.addClosedBundlesMenu(menu, group, "close");
 		}
 	};
 
