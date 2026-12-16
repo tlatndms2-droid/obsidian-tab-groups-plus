@@ -34,7 +34,8 @@ Updated: 2026-12-16 (Asia/Seoul)
 - **PR #14** (브랜치 `claude/site-commands`, 버전 `0.17.7-custom.30`): 기능 5 '지정 사이트 명령어화'(디자인 11쪽). 설정 '사이트' 칸에 이름+주소를 적으면 명령 '사이트 열기: 이름'이 생기고(기본 단축키 없음), 리본 스위치를 켜면 왼쪽 리본에 사이트 로고(파비콘, 못 받으면 이름 첫 글자)가 놓인다. 웹 뷰어로 열고 web tab 규칙을 따른다(web tab이 없으면 지금 그룹에 새 탭, 보고 있는 탭이 빈 탭이면 그 탭에). 같은 주소가 이미 열려 있으면 그 탭으로 이동(처음 열었을 때 넘어간 주소, 예: naver.com → www.naver.com도 같게 봄, 키 `landing`). 손잡이를 끌어 순서 바꾸기 = 리본 순서. 데이터 `sites`(기본 [], 로고는 data URL로 저장, 100KB까지). 리본은 옵시디언 내부 `leftRibbon`을 쓰므로 구조가 다르면 리본만 건너뛴다. 코드: `src/services/SiteCommands.ts`·`SiteLayout.ts`·`SiteSettings.ts`, `src/styles/SiteCommands.scss`. 데스크톱 전용. 다른 세션의 코드 리뷰 8개를 반영했다(`866ca6e`, 리뷰 보고서: 공유 노트 폴더의 `pr14-review.md`). Claude가 샌드박스에서 CDP와 computer use(실제 설정 창에서 손잡이 끌기)로 확인했다. 단축키를 걸어 눌러 보기, 팝아웃 창, 재시작 뒤 동작은 릴리스 뒤 사용자가 직접 확인했다(2026-12-16). 2026-12-16 main에 머지(`509dfda`)하고 `0.17.7-custom.30` 태그와 릴리스를 공개했다. 작업 브랜치는 지우지 않고 남겨 두었다. 이 PC에서는 작업 폴더 상위의 `vtc-site-commands` 클론에서 개발했다.
 - 2026-11-02 커밋(custom.15, `57207da`)에서 원본 기능 대부분을 지웠다. 지금 남은 것은 Folding 탭 그룹, Zen 모드, '오른쪽에 새 그룹과 빈 탭 열기' 명령, 그리고 '항상 새 탭으로 열기'. 원본(oxdc) 업데이트를 그대로 합치기는 사실상 어렵다.
 - 모바일: Folding·새 그룹·새 탭 열기는 데스크톱 전용(코드에서 `Platform.isDesktop` 확인). Zen은 양쪽. `manifest.json`의 `isDesktopOnly`는 false.
-- README.md는 custom.31에서 지금 기능 기준 한국어 안내로 다시 썼다. NEW_PC_START.md(custom.5 기준)는 최신이 아니다.
+- README.md는 custom.31에서 지금 기능 기준 한국어 안내로 다시 썼다.
+- **예전 이름 정리 (custom.32, 2026-12-16 사용자 결정):** 작성자를 `tlatndms2-droid`로 바꾸고 원작자 후원 버튼(`manifest.json`의 `fundingUrl`, `.github/FUNDING.yml`)과 원본 이슈 양식(`.github/ISSUE_TEMPLATE/`)을 뺐다. 콘솔 경고 앞머리는 `[Tab Groups Plus]`. 원본·옛 파일을 지웠다: `NEWS.md`, `KEYS.txt`, `update-keys.sh`, `version-beta-bump.mjs`(`npm run version:beta`도 뺌), `images/`, `FOLDING_VALIDATION.md`, `Folding_Tab_Group_Planning_Pack.zip`(사용자 기획 원본), `handoff-assets/custom5/`, `NEW_PC_START.md`. 필요하면 지우기 전 커밋 `eb04ef9`에서 되살린다(예: `git show eb04ef9:NEW_PC_START.md`). 플러그인 id·저장 키(`vertical-tabs-custom:...`)·`package.json`의 `name`은 설정이 깨지지 않게 그대로 뒀다.
 
 ### 기능 2 '항상 새 탭으로 열기' (PR #1) 구조
 - 코드: `src/services/AlwaysNewTab.ts`, 스타일 `src/styles/AlwaysNewTab.scss`, 설정 키 `alwaysOpenInNewTab`(기본 false, 설정 화면 '탭 열기' 구역).
@@ -67,7 +68,7 @@ Updated: 2026-12-16 (Asia/Seoul)
 
 ### 함께 보면 좋은 아티팩트 (claude.ai 계정에 저장, 링크로 열기)
 - 디자인 페이지(UI/UX 명세 12쪽, 가장 최신 기획, 12-16 custom.30 반영. 5쪽 = 마지막 새 탭 닫기, 6·7쪽 = web tab, 8·9쪽 = 크롬식 탭 묶음(12-15 크롬 조사 반영), 10쪽 = 보이지 않으면 재생 멈추기, 11쪽 = 지정 사이트 명령어화, 12쪽 = 설정 화면): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
-- Vertical Tabs 상황판(화이트보드): https://claude.ai/artifact/JmV8HRAUbWPTUfxS915GTr
+- Tab Groups Plus 상황판(화이트보드, 예전 이름 Vertical Tabs 상황판): https://claude.ai/artifact/JmV8HRAUbWPTUfxS915GTr
 - 정리 문서(12-14 이후 결정은 미반영, 예전 기록): https://claude.ai/artifact/K7dBdoGj7wGsn9tJRGyKdU
 - 프로젝트 지침 보드: https://claude.ai/artifact/UYeuYaUDnz6hCaZipYBEx1
 - 탭 묶음 ①단계 시연 체크리스트(37개 항목, 동작 그림): https://claude.ai/artifact/89XMHM1rDGGKEQJHVJAjyH
@@ -136,8 +137,8 @@ The following cross-PC handoff section is the historical custom.5 baseline.
 - 저장소: https://github.com/tlatndms2-droid/obsidian-tab-groups-plus
 - 작업 브랜치: `main`. 인수인계 직전 코드 기준: `10056ec6d6114c03638d7d618eb7b24e0ee17228`.
 - 현재 버전: `0.17.7-custom.5`. 공개 Release와 `main.js`, `manifest.json`, `styles.css` 자산 등록을 2026-09-21 GitHub API로 확인했습니다. 자산 재다운로드는 하지 않았습니다.
-- 새 PC에서는 [NEW_PC_START.md](NEW_PC_START.md)를 읽습니다. 아래의 이전 PC 절대경로는 참고 기록이며 새 PC에서 그대로 사용하지 않습니다.
-- 현재 코드와 이 문서의 최신 동작 설명이 기획 ZIP보다 우선합니다. ZIP의 ‘아이콘 없음’, 이전 세로 글자 배치는 custom.3 이후 변경되었습니다. ZIP의 검증 보고서는 **기획 검토**이며 실제 앱 검증 결과는 [FOLDING_VALIDATION.md](FOLDING_VALIDATION.md)입니다.
+- 새 PC 안내였던 `NEW_PC_START.md`는 custom.32에서 지웠습니다(커밋 `eb04ef9`에 있음). 아래의 이전 PC 절대경로는 참고 기록이며 새 PC에서 그대로 사용하지 않습니다.
+- 현재 코드와 이 문서의 최신 동작 설명이 기획 ZIP보다 우선합니다. ZIP의 ‘아이콘 없음’, 이전 세로 글자 배치는 custom.3 이후 변경되었습니다. ZIP의 검증 보고서는 **기획 검토**이며 실제 앱 검증 결과는 `FOLDING_VALIDATION.md`였습니다(custom.32에서 지움, 커밋 `eb04ef9`에 있음).
 
 ### 그동안 완료된 진행
 
@@ -171,8 +172,8 @@ The following cross-PC handoff section is the historical custom.5 baseline.
 ### 함께 전달되는 자료와 제외된 자료
 
 - 소스, 스타일, 테스트, 빌드 설정, `package-lock.json`, 버전 파일은 저장소에 포함됩니다.
-- [기획 원본 ZIP](Folding_Tab_Group_Planning_Pack.zip)은 수정하지 않고 보관합니다.
-- [최신 검증 자료](handoff-assets/custom5/README.md)에 이전 Sandbox의 재시작 화면, 전후 측정값, 빌드 해시를 보관합니다.
+- 기획 원본 ZIP(`Folding_Tab_Group_Planning_Pack.zip`)은 custom.32에서 저장소에서 지웠습니다(커밋 `eb04ef9`에 있음).
+- 이전 Sandbox 검증 자료(`handoff-assets/custom5/`)는 custom.32에서 지웠습니다(커밋 `eb04ef9`에 있음).
 - `node_modules`, `dist`, 개인 Vault, Obsidian 프로필, 인증정보, Codex 전역 설정·개인 스킬·대화 기록은 포함하지 않습니다. 필요한 도구와 경로는 새 PC에서 준비합니다.
 - 전체 Sandbox와 과거 모든 검증 파일은 이전 PC에 남아 있습니다. 현재 앱 창과 세션이 그대로 이동하는 것은 아닙니다.
 
@@ -182,7 +183,7 @@ The following cross-PC handoff section is the historical custom.5 baseline.
 - Adds desktop-only Folding Tab Group Mode to the existing native tab-list menu.
 - Existing native group Hide/Show implementation from custom.1 is retained.
 - Earlier statements that the custom implementation has not started are obsolete; history is available in Git.
-- Source input: Folding_Tab_Group_Planning_Pack.zip (original user file; included for cross-PC handoff).
+- Source input: Folding_Tab_Group_Planning_Pack.zip (original user file; removed from the repo in custom.32, see commit `eb04ef9`).
 
 ## User-approved behavior
 
@@ -207,7 +208,7 @@ The following cross-PC handoff section is the historical custom.5 baseline.
 - Build: node node_modules/typescript/bin/tsc --noEmit --skipLibCheck; node esbuild.config.mjs production; copy manifest.json into dist.
 - Tests: node --test tests/folding-layout.test.mjs.
 - Lint: node node_modules/eslint/bin/eslint.js . (two pre-existing warnings, no errors).
-- See FOLDING_VALIDATION.md for evidence and acceptance coverage.
+- FOLDING_VALIDATION.md was removed in custom.32 (see commit `eb04ef9`).
 
 ## Sandbox and delivery boundaries
 

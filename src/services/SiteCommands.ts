@@ -113,7 +113,7 @@ export class SiteCommands {
 		if (ribbon && Array.isArray(ribbon.items) && typeof ribbon.addRibbonItemButton === "function" && typeof ribbon.onChange === "function") return ribbon as Ribbon;
 		if (!this.ribbonWarned) {
 			this.ribbonWarned = true;
-			console.warn("[vertical-tabs-custom] 이 옵시디언 버전의 리본 구조를 알 수 없어 사이트 리본 아이콘을 놓지 않아요. 명령으로는 열 수 있어요.");
+			console.warn("[Tab Groups Plus] 이 옵시디언 버전의 리본 구조를 알 수 없어 사이트 리본 아이콘을 놓지 않아요. 명령으로는 열 수 있어요.");
 		}
 		return null;
 	}
@@ -280,7 +280,7 @@ async function fetchFavicon(pageUrl: string): Promise<string> {
 		const page = await withTimeout(requestUrl({ url: pageUrl, throw: false }));
 		if (page.status >= 200 && page.status < 400) html = page.text;
 	} catch (error) {
-		console.warn("[vertical-tabs-custom] 사이트 첫 페이지를 받지 못했어요:", pageUrl, error);
+		console.warn("[Tab Groups Plus] 사이트 첫 페이지를 받지 못했어요:", pageUrl, error);
 	}
 	for (const candidate of faviconCandidates(html, pageUrl)) {
 		if (candidate.startsWith("data:")) {
@@ -295,7 +295,7 @@ async function fetchFavicon(pageUrl: string): Promise<string> {
 			const type = imageType(res.headers, candidate);
 			if (type) return `data:${type};base64,${arrayBufferToBase64(res.arrayBuffer)}`;
 		} catch (error) {
-			console.warn("[vertical-tabs-custom] 사이트 로고를 받지 못했어요:", candidate, error);
+			console.warn("[Tab Groups Plus] 사이트 로고를 받지 못했어요:", candidate, error);
 		}
 	}
 	return "";

@@ -10,7 +10,6 @@ export default defineConfig(
 		"mangle.mjs",
 		"update-manifest.mjs",
 		"version-bump.mjs",
-		"version-beta-bump.mjs",
 		"versions.json",
 		"main.js",
 		"package.json",
