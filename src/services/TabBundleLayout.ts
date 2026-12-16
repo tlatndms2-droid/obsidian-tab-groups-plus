@@ -91,3 +91,35 @@ export function homeGroup<T>(parents: readonly T[], preferred?: T): T | undefine
 	for (const [parent, count] of counts) if (home === undefined || count > counts.get(home)!) home = parent;
 	return home;
 }
+
+/**
+ * 탭 하나를 끌어 index 자리에 놓은 뒤 그 탭이 속할 묶음 (크롬 GetGroupToAssign 요약).
+ * - 양옆 탭이 같은 묶음이면 그 묶음에 들어간다 (끌어 넣기).
+ * - 아니면 원래 묶음 탭 바로 옆에 있을 때만 원래 묶음에 남는다. 떨어진 곳에 놓으면 빠진다 (끌어 빼기).
+ * - 탭 하나뿐인 묶음은 탭을 따라 함께 옮겨 간다.
+ * groupOf는 탭 id의 묶음 id(없으면 undefined), own은 원래 묶음, ownCount는 원래 묶음의 탭 수.
+ */
+export function bundleAfterDrop(ids: readonly string[], index: number, groupOf: (id: string) => string | undefined, own?: string, ownCount = 0): string | undefined {
+	const side = (at: number) => (at >= 0 && at < ids.length ? groupOf(ids[at]!) : undefined);
+	const left = side(index - 1);
+	const right = side(index + 1);
+	if (left !== undefined && left === right) return left;
+	if (own === undefined) return undefined;
+	if (left === own || right === own) return own;
+	return ownCount <= 1 ? own : undefined;
+}
+
+/**
+ * 묶음 탭 전체(moving)를 탭 줄의 index 자리(옮기기 전 순서 기준)로 옮긴 순서. moving에 없는 탭 id도 받는다(다른 그룹에서 오는 탭).
+ * 놓을 자리가 다른 묶음 한가운데면 그 묶음 바로 뒤로 민다 (묶음끼리 섞이지 않게).
+ */
+export function moveRunTo(ids: readonly string[], moving: readonly string[], index: number, groupOf: (id: string) => string | undefined): string[] {
+	const set = new Set(moving);
+	const rest = ids.filter(id => !set.has(id));
+	let at = ids.slice(0, Math.max(0, index)).filter(id => !set.has(id)).length;
+	const inside = at > 0 && at < rest.length ? groupOf(rest[at - 1]!) : undefined;
+	if (inside !== undefined && groupOf(rest[at]!) === inside) {
+		while (at < rest.length && groupOf(rest[at]!) === inside) at++;
+	}
+	return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+}

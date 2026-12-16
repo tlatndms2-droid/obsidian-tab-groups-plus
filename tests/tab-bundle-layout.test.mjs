@@ -4,7 +4,7 @@ import { transformSync } from "esbuild";
 import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("../src/services/TabBundleLayout.ts", import.meta.url), "utf8");
 const code = transformSync(source, { loader: "ts", format: "esm" }).code;
-const { contiguousOrder, nearestOutside, homeGroup, nextBundleColor, gatherOrder, placeAfter, rangeBetween } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+const { contiguousOrder, nearestOutside, homeGroup, nextBundleColor, gatherOrder, placeAfter, rangeBetween, bundleAfterDrop, moveRunTo } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const set = (...ids) => new Set(ids);
 test("붙어 있는 묶음은 순서를 바꾸지 않는다", () => {
   assert.equal(contiguousOrder(["x", "a", "b", "y"], set("a", "b")), null);
@@ -56,4 +56,29 @@ test("Shift+클릭 범위는 기준 탭부터 클릭한 탭까지", () => {
   assert.deepEqual(rangeBetween(["a", "b", "c", "d"], "b", "d"), ["b", "c", "d"]);
   assert.deepEqual(rangeBetween(["a", "b", "c", "d"], "c", "a"), ["a", "b", "c"]);
   assert.deepEqual(rangeBetween(["a", "b"], "z", "b"), ["b"]);
+});
+const groups = { a1: "A", a2: "A", a3: "A", b1: "B", b2: "B" };
+const groupOf = id => groups[id];
+test("끌어 놓은 탭: 양옆이 같은 묶음이면 그 묶음에 들어간다", () => {
+	assert.equal(bundleAfterDrop(["a1", "x", "a2", "a3"], 1, groupOf), "A");
+	assert.equal(bundleAfterDrop(["x", "a1", "a2"], 0, groupOf), undefined);
+	assert.equal(bundleAfterDrop(["a1", "a2", "x"], 2, groupOf), undefined);
+});
+test("끌어 놓은 묶음 탭: 묶음 옆이면 남고 떨어지면 빠진다", () => {
+	assert.equal(bundleAfterDrop(["a2", "a1", "a3", "y"], 0, groupOf, "A", 3), "A");
+	assert.equal(bundleAfterDrop(["a2", "a3", "a1", "y"], 2, groupOf, "A", 3), "A");
+	assert.equal(bundleAfterDrop(["a2", "a3", "y", "a1"], 3, groupOf, "A", 3), undefined);
+	assert.equal(bundleAfterDrop(["b1", "a1", "b2"], 1, groupOf, "A", 3), "B");
+});
+test("탭 하나뿐인 묶음은 탭을 따라간다", () => {
+	assert.equal(bundleAfterDrop(["y", "a1", "z"], 1, groupOf, "A", 1), "A");
+});
+test("묶음 통째로 옮기기: 놓은 자리에 순서대로 들어간다", () => {
+	assert.deepEqual(moveRunTo(["a1", "a2", "x", "y"], ["a1", "a2"], 4, groupOf), ["x", "y", "a1", "a2"]);
+	assert.deepEqual(moveRunTo(["x", "y", "a1", "a2"], ["a1", "a2"], 0, groupOf), ["a1", "a2", "x", "y"]);
+	assert.deepEqual(moveRunTo(["x", "a1", "a2", "y"], ["a1", "a2"], 2, groupOf), ["x", "a1", "a2", "y"]);
+});
+test("묶음 통째로 옮기기: 다른 묶음 한가운데면 그 묶음 뒤로", () => {
+	assert.deepEqual(moveRunTo(["a1", "a2", "b1", "b2", "x"], ["a1", "a2"], 3, groupOf), ["b1", "b2", "a1", "a2", "x"]);
+	assert.deepEqual(moveRunTo(["x", "b1", "b2"], ["a1", "a2"], 2, groupOf), ["x", "b1", "b2", "a1", "a2"]);
 });

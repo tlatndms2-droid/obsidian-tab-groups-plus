@@ -1,6 +1,6 @@
-import { Menu, MenuItem, Platform, Plugin, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, WorkspaceWindow, debounce, setIcon } from "obsidian";
+import { Menu, MenuItem, Platform, Plugin, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, debounce, setIcon } from "obsidian";
 import { around } from "monkey-around";
-import { BUNDLE_COLORS, BundleColor, contiguousOrder, gatherOrder, homeGroup, nearestOutside, nextBundleColor, placeAfter, rangeBetween } from "./TabBundleLayout";
+import { BUNDLE_COLORS, BundleColor, bundleAfterDrop, contiguousOrder, gatherOrder, homeGroup, moveRunTo, nearestOutside, nextBundleColor, placeAfter, rangeBetween } from "./TabBundleLayout";
 
 /*
  * 크롬식 탭 묶음 (기능 4 ①단계, 디자인 8·9쪽): 한 그룹(탭 줄) 안에서 탭 몇 개에 색과 이름을 붙여 묶는다.
@@ -8,7 +8,9 @@ import { BUNDLE_COLORS, BundleColor, contiguousOrder, gatherOrder, homeGroup, ne
  * - 탭 우클릭: '새 묶음에 탭 추가' 또는 '묶음에 탭 추가 ▸ (새 묶음 / 묶음 목록)', 묶인 탭에는 '묶음에서 빼기'.
  * - 이름표 클릭: 접기/펼치기. 이름표 우클릭: 이름·색과 버튼이 함께 있는 창 하나.
  * - 묶인 탭에서 링크·파일을 새 탭으로 열면 같은 묶음 안 바로 뒤, 묶인 탭에서 Ctrl+T·'+'는 탭 줄 맨 끝(묶음 없음).
- * - 묶음 탭은 항상 붙어 있게 한다. 기본 끌기로 떼어 놓으면 다시 모으고, 다른 그룹으로 옮긴 탭은 묶음에서 뺀다 (끌기는 ②단계).
+ * - 끌기(②단계): 탭을 묶음 탭 사이에 놓으면 그 묶음에 들어가고, 묶음에서 떨어진 곳에 놓으면 빠진다.
+ *   이름표를 끌면 묶음 통째로 옮겨진다(같은 탭 줄, 다른 그룹, 팝아웃 창).
+ * - 묶음 탭은 항상 붙어 있게 한다. 그래도 떨어지면 다시 모으고, 묶음 일부만 다른 그룹으로 가면 그 탭을 뺀다.
  * - 탭은 옵시디언이 재시작해도 유지하는 탭 id로 기억한다 (data.json의 tabBundles).
  * 본문 영역(가운데 + 팝아웃 창)만 쓴다. 설정 스위치 없음(사용자 결정). 데스크톱 전용.
  */
@@ -21,10 +23,21 @@ type Tabs = WorkspaceParent & {
 	currentTab: number;
 	isStacked?: boolean;
 	tabsInnerEl?: HTMLElement;
+	tabHeaderContainerEl?: HTMLElement;
 	updateTabDisplay(): void;
 	selectTab(leaf: WorkspaceLeaf): void;
+	selectTabIndex(index: number): void;
+	insertChild(index: number, child: WorkspaceLeaf): void;
+	removeChild(child: WorkspaceLeaf): void;
+	getTabInsertLocation(clientX: number): DropLocation;
 };
-type TabsPrototype = { updateTabDisplay(): void; insertChild(index: number, child: unknown): void };
+type DropRect = { x: number; y: number; width: number; height: number };
+type DropLocation = { index: number; rect: DropRect };
+type TabsPrototype = { updateTabDisplay(): void; insertChild(index: number, child: unknown): void; getTabInsertLocation(clientX: number): DropLocation };
+type DragLeafWorkspace = { onDragLeaf(event: DragEvent, leaf: WorkspaceLeaf): void };
+type DragOverlay = { showOverlay(doc: Document, rect: unknown): void; hideOverlay(): void; removeOverlay(): void };
+type BundleDrag = { bundle: TabBundleData; from: Tabs };
+type LeafWithLoad = WorkspaceLeaf & { loadIfDeferred?(): unknown };
 type HeaderMenuLeaf = { onOpenTabHeaderMenu(event: MouseEvent, el: HTMLElement): void };
 type MenuWithSections = Menu & { sections: string[] };
 type Selection = { tabs: Tabs; ids: Set<string>; anchor: string };
@@ -45,6 +58,8 @@ const HIDDEN_CLASS = "vt-bundle-hidden";
 const SELECTED_CLASS = "vt-bundle-selected";
 const COLOR_VAR = "--vt-bundle-color";
 const UNNAMED = "이름 없는 묶음";
+/** 이름표를 끌 때 dataTransfer에 넣는 형식. 에디터 같은 다른 곳에 글자로 떨어지지 않게 일반 글자 형식은 쓰지 않는다. */
+const DRAG_TYPE = "application/x-vt-tab-bundle";
 
 const leafId = (leaf: WorkspaceLeaf) => (leaf as WorkspaceLeaf & { id?: string }).id ?? "";
 
@@ -64,6 +79,12 @@ export class TabBundle {
 	private openingFrom: WorkspaceLeaf | null = null;
 	/** 이 기능이 직접 탭을 끼워 넣는 중. 이때는 새 탭 위치 규칙을 쓰지 않는다. */
 	private placing = 0;
+	/** 옵시디언 기본 끌기로 지금 끌고 있는 탭. 놓을 때 insertChild에서 묶음을 다시 정한다. */
+	private draggingLeaf: WorkspaceLeaf | null = null;
+	/** 이름표로 끌고 있는 묶음. */
+	private bundleDrag: BundleDrag | null = null;
+	/** 탭을 끄는 중 마우스가 묶음 이름표 오른쪽(첫 탭 앞)에 있으면 그 묶음. 놓으면 그 묶음에 넣는다 (크롬과 같음). */
+	private dropJoin: { tabs: Tabs; bundle: TabBundleData } | null = null;
 	private disposed = false;
 	/** 클릭을 듣고 있는 문서(본 창 + 팝아웃 창). 같은 문서에 두 번 붙이지 않고, 이름·색 창의 바깥 클릭도 여기서 듣는다. */
 	private docs = new Set<Document>();
@@ -119,7 +140,17 @@ export class TabBundle {
 			insertChild(old) {
 				return function (this: TabsPrototype, index: number, child: unknown) {
 					const result = old.call(this, index, child);
-					if (child instanceof WorkspaceLeaf) self.onLeafInserted(this as unknown as Tabs, child);
+					if (child instanceof WorkspaceLeaf && child === self.draggingLeaf && !self.placing) self.onLeafDropped(this as unknown as Tabs, child);
+					else if (child instanceof WorkspaceLeaf) self.onLeafInserted(this as unknown as Tabs, child);
+					return result;
+				};
+			},
+			// 옵시디언의 '놓을 자리' 계산은 숨긴 탭(접힌 묶음) 위치를 0으로 읽고 이름표를 모르므로 표시 위치만 고친다. 자리 번호는 그대로.
+			getTabInsertLocation(old) {
+				return function (this: TabsPrototype, clientX: number) {
+					const result = old.call(this, clientX);
+					const tabs = this as unknown as Tabs;
+					if (!self.disposed && self.isMainTabs(tabs) && !tabs.isStacked) result.rect = self.dropLineRect(tabs, result.index, clientX, result.rect);
 					return result;
 				};
 			},
@@ -132,6 +163,16 @@ export class TabBundle {
 					self.openingFrom = this.getMostRecentLeaf();
 					try { return old.apply(this, args); }
 					finally { self.openingFrom = previous; }
+				};
+			},
+		}));
+		// 탭 끌기가 시작되면 그 탭을 기억해 둔다. 놓는 순간 옵시디언이 insertChild로 그 탭을 끼워 넣는다.
+		this.plugin.register(around(Workspace.prototype as unknown as DragLeafWorkspace, {
+			onDragLeaf(old) {
+				return function (this: DragLeafWorkspace, event: DragEvent, leaf: WorkspaceLeaf) {
+					self.draggingLeaf = leaf;
+					event.target?.addEventListener("dragend", () => { if (self.draggingLeaf === leaf) self.draggingLeaf = null; }, { once: true });
+					return old.call(this, event, leaf);
 				};
 			},
 		}));
@@ -179,7 +220,8 @@ export class TabBundle {
 	private isMainTabs(parent: WorkspaceParent | null | undefined): parent is Tabs {
 		if (!(parent instanceof WorkspaceTabs)) return false;
 		const root = parent.getRoot();
-		return root === this.plugin.app.workspace.rootSplit || root instanceof WorkspaceWindow;
+		// 팝아웃 창의 탭 줄은 getRoot()가 WorkspaceWindow가 아니라 그 위의 floatingSplit을 돌려준다.
+		return root === this.plugin.app.workspace.rootSplit || root === this.plugin.app.workspace.floatingSplit;
 	}
 
 	private mainTabs(): Tabs[] {
@@ -221,6 +263,176 @@ export class TabBundle {
 		void this.save();
 	}
 
+	// ── 끌기 ──
+
+	/** 옵시디언 기본 끌기로 탭 하나를 놓았을 때: 양옆을 보고 묶음에 넣거나 뺀다 (디자인 9쪽 ②). */
+	private onLeafDropped(tabs: Tabs, leaf: WorkspaceLeaf) {
+		this.draggingLeaf = null;
+		this.seenLeaves.add(leaf);
+		const join = this.dropJoin;
+		this.dropJoin = null;
+		if (this.disposed || !this.plugin.app.workspace.layoutReady) return;
+		// 가장자리에 놓아 새 분할을 만들면 옵시디언은 화면에 붙이기 전의 새 탭 줄에 탭을 넣는다. 붙은 뒤에 판단한다.
+		if (!tabs.parent) {
+			window.setTimeout(() => { if (leaf.parent instanceof WorkspaceTabs) this.assignDropped(leaf.parent as unknown as Tabs, leaf, null); }, 0);
+			return;
+		}
+		this.assignDropped(tabs, leaf, join);
+	}
+
+	private assignDropped(tabs: Tabs, leaf: WorkspaceLeaf, join: { tabs: Tabs; bundle: TabBundleData } | null) {
+		if (this.disposed) return;
+		const id = leafId(leaf);
+		const own = this.bundleOf(leaf);
+		const usable = this.isMainTabs(tabs) && !tabs.isStacked;
+		const ids = tabs.children.map(leafId);
+		const index = ids.indexOf(id);
+		const groupOf = (other: string) => (other === id ? undefined : this.bundles.find(bundle => bundle.leaves.includes(other))?.id);
+		// 이름표 바로 오른쪽(묶음 첫 탭 앞)에 놓았으면 그 묶음에 넣는다. 표시선도 그 자리(묶음 안)에 그렸다.
+		const joined = usable && join?.tabs === tabs && index >= 0 && join.bundle.leaves.includes(ids[index + 1] ?? "") ? join.bundle.id : undefined;
+		const targetId = joined ?? (usable ? bundleAfterDrop(ids, index, groupOf, own?.id, own?.leaves.length ?? 0) : undefined);
+		if (targetId === own?.id) return;
+		this.detachFromBundles(leaf);
+		const target = this.bundles.find(bundle => bundle.id === targetId);
+		if (target) target.leaves.push(id);
+		this.selection = null;
+		this.changed();
+	}
+
+	private startBundleDrag(event: DragEvent, bundle: TabBundleData, tabs: Tabs) {
+		if (!event.dataTransfer) return;
+		this.selection = null;
+		this.editor?.close();
+		event.dataTransfer.effectAllowed = "move";
+		event.dataTransfer.setData(DRAG_TYPE, bundle.id);
+		this.bundleDrag = { bundle, from: tabs };
+	}
+
+	private endBundleDrag() {
+		this.bundleDrag = null;
+		this.overlay().removeOverlay();
+	}
+
+	private overlay() {
+		return (this.plugin.app as unknown as { dragManager: DragOverlay }).dragManager;
+	}
+
+	/** 이름표를 끄는 중에 마우스 아래 있는 본문 탭 줄. 탭 제목 줄 위일 때만 놓을 수 있다. */
+	private dropTabs(event: DragEvent): Tabs | null {
+		const target = event.target as Node | null;
+		if (!target) return null;
+		return this.mainTabs().find(tabs => !tabs.isStacked && tabs.tabHeaderContainerEl?.contains(target)) ?? null;
+	}
+
+	/** 끌기 중 이름표가 다시 그려지면 dragend가 오지 않을 수 있다. 끄는 데이터에 묶음 형식이 없으면 남은 기억을 지운다. */
+	private isBundleDragEvent(event: DragEvent) {
+		if (!this.bundleDrag) return false;
+		if (event.dataTransfer?.types.includes(DRAG_TYPE)) return true;
+		this.bundleDrag = null;
+		return false;
+	}
+
+	/** 탭을 끄는 중: 마우스가 묶음 이름표 오른쪽(첫 탭 앞)이면 놓을 때 그 묶음에 넣으려고 기억해 둔다. */
+	private trackLeafDrag(event: DragEvent) {
+		if (!this.draggingLeaf) return;
+		this.dropJoin = null;
+		const tabs = this.dropTabs(event);
+		if (!tabs) return;
+		const { index } = tabs.getTabInsertLocation(event.clientX);
+		const next = tabs.children[index];
+		const label = next && this.labelBefore(next);
+		const bundle = next && this.bundleOf(next);
+		if (label && bundle && !bundle.collapsed && event.clientX >= label.getBoundingClientRect().right) this.dropJoin = { tabs, bundle };
+	}
+
+	/** 묶음 첫 탭 바로 앞의 이름표. */
+	private labelBefore(leaf: WorkspaceLeaf): HTMLElement | null {
+		const previous = leaf.tabHeaderEl?.previousElementSibling;
+		return previous?.instanceOf(HTMLElement) && previous.hasClass(LABEL_CLASS) ? previous : null;
+	}
+
+	/**
+	 * '놓을 자리' 세로 줄 위치. 숨긴 탭은 건너뛰고, 묶음 첫 탭 앞이면 이름표를 본다.
+	 * 이름표 위(또는 이름표를 끄는 중)는 묶음 밖이라 이름표 왼쪽에, 이름표 오른쪽은 묶음 안이라 첫 탭 왼쪽에 긋는다.
+	 */
+	private dropLineRect(tabs: Tabs, index: number, clientX: number, rect: DropRect): DropRect {
+		// 팝아웃 창의 요소도 맞게 보도록 instanceOf를 쓴다.
+		const visible = (el: Element) => el.instanceOf(HTMLElement) && el.offsetParent !== null;
+		let x: number | null = null;
+		const leaf = tabs.children[index];
+		if (leaf) {
+			const label = this.labelBefore(leaf);
+			const labelRect = label?.getBoundingClientRect();
+			if (labelRect && (this.bundleDrag || !visible(leaf.tabHeaderEl) || clientX < labelRect.right)) x = labelRect.left;
+			else if (visible(leaf.tabHeaderEl)) x = leaf.tabHeaderEl.getBoundingClientRect().left;
+		} else {
+			const items = Array.from(tabs.tabsInnerEl?.children ?? []).filter(visible);
+			const last = items[items.length - 1];
+			if (last) x = last.getBoundingClientRect().right;
+		}
+		const fixed = this.withVisibleHeight(tabs, rect, visible);
+		return x === null ? fixed : { ...fixed, x: x - fixed.width / 2 };
+	}
+
+	/** 옵시디언은 숨긴 탭(접힌 묶음)의 크기 0을 그대로 써서 세로 줄 높이가 0이 된다. 보이는 탭의 높이를 빌린다. */
+	private withVisibleHeight(tabs: Tabs, rect: DropRect, visible: (el: Element) => boolean): DropRect {
+		if (rect.height > 0) return rect;
+		const shown = tabs.children.find(child => visible(child.tabHeaderEl));
+		const source = shown?.tabHeaderEl ?? tabs.tabsInnerEl;
+		if (!source) return rect;
+		const box = source.getBoundingClientRect();
+		return { ...rect, y: box.y, height: box.height };
+	}
+
+	private onBundleDragOver(event: DragEvent) {
+		this.trackLeafDrag(event);
+		if (!this.isBundleDragEvent(event)) return;
+		const tabs = this.dropTabs(event);
+		if (!tabs) { this.overlay().hideOverlay(); return; }
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+		// 옵시디언이 탭을 끌 때 쓰는 것과 같은 '놓을 자리' 표시를 쓴다.
+		this.overlay().showOverlay((event.target as Node).ownerDocument!, tabs.getTabInsertLocation(event.clientX).rect);
+	}
+
+	private onBundleDrop(event: DragEvent) {
+		if (!this.isBundleDragEvent(event)) return;
+		const drag = this.bundleDrag;
+		if (!drag) return;
+		const tabs = this.dropTabs(event);
+		this.endBundleDrag();
+		if (!tabs) return;
+		this.swallow(event);
+		this.moveBundle(drag.bundle, drag.from, tabs, tabs.getTabInsertLocation(event.clientX).index);
+	}
+
+	/** 묶음 탭 전체를 to 탭 줄의 index 자리로 옮긴다. 다른 그룹이면 탭을 떼어 옮기고, 접힘 상태는 그대로 둔다. */
+	private moveBundle(bundle: TabBundleData, from: Tabs, to: Tabs, index: number) {
+		const members = from.children.filter(leaf => bundle.leaves.includes(leafId(leaf)));
+		if (!members.length) return;
+		const moving = members.map(leafId);
+		const groupOf = (id: string) => this.bundles.find(other => other !== bundle && other.leaves.includes(id))?.id;
+		const order = moveRunTo(to.children.map(leafId), moving, index, groupOf);
+		if (from === to) { this.applyOrder(to, order); this.changed(); return; }
+		const shown = from.children[from.currentTab];
+		// 옵시디언 기본 끌기처럼 아직 안 불러온 탭을 먼저 불러온 뒤 옮긴다.
+		for (const leaf of members) void (leaf as LeafWithLoad).loadIfDeferred?.();
+		this.placing++;
+		try {
+			for (const leaf of members) {
+				from.removeChild(leaf);
+				leaf.setDimension(null);
+				to.insertChild(to.children.length, leaf);
+			}
+		} finally { this.placing--; }
+		this.homes.set(bundle.id, to);
+		this.applyOrder(to, order);
+		if (!bundle.collapsed) to.selectTabIndex(to.children.indexOf(shown && members.includes(shown) ? shown : members[0]!));
+		this.plugin.app.workspace.requestSaveLayout();
+		(this.plugin.app.workspace as unknown as { requestResize(): void }).requestResize();
+		this.changed();
+	}
+
 	// ── 여러 탭 고르기 ──
 
 	private listenForTabClicks(doc: Document) {
@@ -229,6 +441,8 @@ export class TabBundle {
 		// 옵시디언이 탭을 고르기 전에 받아야 해서 문서 전체에서 먼저(capture) 듣는다.
 		this.plugin.registerDomEvent(doc, "mousedown", event => this.onTabMouseDown(event), { capture: true });
 		this.plugin.registerDomEvent(doc, "click", event => { if (this.isMultiSelectClick(event) && this.findTab(event)) this.swallow(event); }, { capture: true });
+		this.plugin.registerDomEvent(doc, "dragover", event => this.onBundleDragOver(event), { capture: true });
+		this.plugin.registerDomEvent(doc, "drop", event => this.onBundleDrop(event), { capture: true });
 	}
 
 	private isMultiSelectClick(event: MouseEvent) {
@@ -626,7 +840,10 @@ export class TabBundle {
 		label.style.setProperty(COLOR_VAR, BUNDLE_COLOR_HEX[bundle.color]);
 		label.setAttribute("aria-label", `${bundle.name || UNNAMED} · ${bundle.collapsed ? "펼치기" : "접기"}`);
 		label.createSpan({ cls: "vt-bundle-label-text", text: bundle.name });
-		// 탭 줄의 끌기·두 번 클릭(새 탭)이 이름표에서 시작되지 않게 막는다.
+		// 탭 줄의 끌기·두 번 클릭(새 탭)이 이름표에서 시작되지 않게 막는다. 이름표 자체는 끌어서 묶음을 통째로 옮긴다.
+		label.draggable = true;
+		label.addEventListener("dragstart", event => { event.stopPropagation(); this.startBundleDrag(event, bundle, tabs); });
+		label.addEventListener("dragend", () => this.endBundleDrag());
 		label.addEventListener("mousedown", event => event.stopPropagation());
 		label.addEventListener("dblclick", event => { event.preventDefault(); event.stopPropagation(); });
 		label.addEventListener("click", event => { event.stopPropagation(); this.toggleCollapsed(bundle, tabs); });
