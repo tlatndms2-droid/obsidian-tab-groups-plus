@@ -6,6 +6,7 @@ import { BUNDLE_COLORS, BundleColor, bundleAfterDrop, contiguousOrder, gatherOrd
  * 크롬식 탭 묶음 (기능 4 ①단계, 디자인 8·9쪽): 한 그룹(탭 줄) 안에서 탭 몇 개에 색과 이름을 붙여 묶는다.
  * - Ctrl+클릭은 하나씩, Shift+클릭은 범위로 탭을 고른다. 한 탭 줄 안에서만 고르고, 그냥 클릭하면 풀린다.
  * - 탭 우클릭: '새 묶음에 탭 추가' 또는 '묶음에 탭 추가 ▸ (새 묶음 / 묶음 목록)', 묶인 탭에는 '묶음에서 빼기'.
+ * - 여러 탭을 고른 채 우클릭한 '닫기'·'다른 탭들 닫기'는 고른 탭 전체 기준으로 동작한다(고정 탭은 닫지 않음, 디자인 12쪽).
  * - 이름표 클릭: 접기/펼치기. 이름표 우클릭: 이름·색과 버튼이 함께 있는 창 하나.
  * - 묶인 탭에서 링크·파일을 새 탭으로 열면 같은 묶음 안 바로 뒤, 묶인 탭에서 Ctrl+T·'+'는 탭 줄 맨 끝(묶음 없음).
  * - 끌기(②단계): 탭을 묶음 탭 사이에 놓으면 그 묶음에 들어가고, 묶음에서 떨어진 곳에 놓으면 빠진다.
@@ -40,6 +41,7 @@ type BundleDrag = { bundle: TabBundleData; from: Tabs };
 type LeafWithLoad = WorkspaceLeaf & { loadIfDeferred?(): unknown };
 type HeaderMenuLeaf = { onOpenTabHeaderMenu(event: MouseEvent, el: HTMLElement): void };
 type MenuWithSections = Menu & { sections: string[] };
+type TitledMenuItem = MenuItem & { section?: string; titleEl?: HTMLElement };
 type Selection = { tabs: Tabs; ids: Set<string>; anchor: string };
 
 export const BUNDLE_COLOR_HEX: Record<BundleColor, string> = {
@@ -62,6 +64,7 @@ const UNNAMED = "이름 없는 묶음";
 const DRAG_TYPE = "application/x-vt-tab-bundle";
 
 const leafId = (leaf: WorkspaceLeaf) => (leaf as WorkspaceLeaf & { id?: string }).id ?? "";
+const isPinned = (leaf: WorkspaceLeaf) => !!(leaf as WorkspaceLeaf & { pinned?: boolean }).pinned;
 
 export class TabBundle {
 	/** 묶음마다 마지막으로 본 첫 탭. 떨어진 탭을 다시 모을 때 이 탭이 있는 덩어리를 기준으로 삼는다. */
@@ -548,6 +551,40 @@ export class TabBundle {
 		if (targets.some(target => this.bundleOf(target))) {
 			menu.addItem(item => item.setSection(MENU_SECTION).setTitle("묶음에서 빼기").setIcon("x").onClick(() => this.removeFromBundle(targets, tabs)));
 		}
+		if (targets.length > 1) this.retargetCloseItems(menu, targets, tabs);
+	}
+
+	/**
+	 * 여러 탭을 고른 채 연 메뉴의 '닫기'·'다른 탭들 닫기'를 고른 탭 전체 기준으로 바꾼다 (디자인 12쪽, 크롬과 같음).
+	 * 옵시디언이 넣은 항목을 글자로 찾아 누를 때 할 일만 바꾸고, 다른 메뉴는 그대로 둔다. 고정 탭은 닫지 않는다.
+	 */
+	private retargetCloseItems(menu: Menu, targets: WorkspaceLeaf[], tabs: Tabs) {
+		const i18n = (window as unknown as { i18next?: { t(key: string): string } }).i18next;
+		if (!i18n) return;
+		const items = (menu as unknown as { items?: TitledMenuItem[] }).items ?? [];
+		const find = (key: string) => {
+			const title = i18n.t(key);
+			return items.find(item => item.section === "close" && item.titleEl?.textContent === title);
+		};
+		const selected = new Set(targets);
+		const closeTargets = targets.filter(leaf => !isPinned(leaf));
+		const closeItem = find("interface.menu.close");
+		if (closeItem) {
+			if (closeTargets.length) closeItem.onClick(() => this.closeLeaves(closeTargets, tabs));
+			else closeItem.setDisabled(true);
+		}
+		const othersItem = find("interface.menu.close-others");
+		if (othersItem) {
+			const rest = tabs.children.filter(leaf => !selected.has(leaf) && !isPinned(leaf));
+			if (rest.length) othersItem.onClick(() => this.closeLeaves(rest, tabs));
+			else othersItem.setDisabled(true);
+		}
+	}
+
+	/** 탭 여러 개를 차례로 닫는다. 앞 탭을 닫다가 그룹이 통째로 닫히면(마지막 새 탭 닫기) 남은 탭은 이미 닫혔으므로 건너뛴다. */
+	private closeLeaves(leaves: WorkspaceLeaf[], tabs: Tabs) {
+		if (this.selection) { this.selection = null; this.render(tabs); }
+		for (const leaf of leaves) if (tabs.children.includes(leaf)) leaf.detach();
 	}
 
 	/** 고른 탭을 새 묶음으로 묶는다. 떨어진 탭은 고른 탭 중 맨 앞 탭 자리로 모은다 (사용자 결정). */
