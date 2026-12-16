@@ -37,6 +37,8 @@ export class WebTab {
 	private seenLeaves = new WeakSet<WorkspaceLeaf>();
 	/** 기본 페이지를 열기로 한 새 탭. 그 전에 다른 화면이 열리면(파일 열기 등) 표시를 지운다. */
 	private pendingHome = new WeakSet<WorkspaceLeaf>();
+	/** 0보다 크면 화면을 열 때 그룹을 옮기지 않는다. 닫은 탭 묶음을 원래 모습 그대로 다시 열 때 쓴다. */
+	private plainDepth = 0;
 	/** 가장 최근에 쓴 문서 그룹(web tab이 아닌 본문 그룹). web tab 그룹에서 연 파일을 여기로 보낸다. */
 	private lastDocumentGroup: Group | null = null;
 	/**
@@ -173,6 +175,13 @@ export class WebTab {
 	private static isDeferred(leaf: WorkspaceLeaf) { return (leaf as WorkspaceLeaf & { isDeferred?: boolean }).isDeferred === true; }
 
 	/** 이 탭에 웹페이지를 열려는 것을 web tab 그룹으로 옮겨야 하는지. */
+	/** open 안에서 시작한 화면 열기는 web tab 그룹이나 문서 그룹으로 옮기지 않고 그 탭에 그대로 연다. */
+	runPlain(open: () => void) {
+		this.plainDepth++;
+		try { open(); }
+		finally { this.plainDepth--; }
+	}
+
 	private shouldRedirect(leaf: WorkspaceLeaf, viewState: ViewState | undefined) {
 		if (!this.enabled || viewState?.type !== WEBVIEWER || !this.plugin.app.workspace.layoutReady) return false;
 		// 이미 웹페이지를 보여 주는 탭(페이지 안에서 이동)과 아직 불러오지 않은 탭은 그대로 둔다.
@@ -209,6 +218,7 @@ export class WebTab {
 			setViewState(old) {
 				return function (this: WorkspaceLeaf, viewState: ViewState, eState?: unknown) {
 					if (viewState?.type !== "empty") self.pendingHome.delete(this);
+					if (self.plainDepth > 0) return old.call(this, viewState, eState);
 					if (self.shouldRedirect(this, viewState)) return self.redirect(this, viewState, eState);
 					if (self.shouldMoveToDocument(this, viewState)) return self.moveToDocument(this, viewState, eState);
 					return old.call(this, viewState, eState);

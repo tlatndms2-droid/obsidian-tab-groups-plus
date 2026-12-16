@@ -1,6 +1,6 @@
-import { Menu, MenuItem, Platform, Plugin, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, debounce, setIcon } from "obsidian";
+import { App, Menu, MenuItem, Modal, Notice, Platform, Plugin, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, debounce, setIcon } from "obsidian";
 import { around } from "monkey-around";
-import { BUNDLE_COLORS, BundleColor, bundleAfterDrop, contiguousOrder, gatherOrder, homeGroup, moveRunTo, nearestOutside, nextBundleColor, placeAfter, rangeBetween, selectedCloseTargets } from "./TabBundleLayout";
+import { BUNDLE_COLORS, BundleColor, ClosedBundle, ClosedBundleTab, bundleAfterDrop, contiguousOrder, gatherOrder, homeGroup, moveRunTo, nearestOutside, nextBundleColor, placeAfter, rangeBetween, rememberClosedBundle, selectedCloseTargets } from "./TabBundleLayout";
 
 /*
  * 크롬식 탭 묶음 (기능 4 ①단계, 디자인 8·9쪽): 한 그룹(탭 줄) 안에서 탭 몇 개에 색과 이름을 붙여 묶는다.
@@ -13,11 +13,13 @@ import { BUNDLE_COLORS, BundleColor, bundleAfterDrop, contiguousOrder, gatherOrd
  *   이름표를 끌면 묶음 통째로 옮겨진다(같은 탭 줄, 다른 그룹, 팝아웃 창).
  * - 묶음 탭은 항상 붙어 있게 한다. 그래도 떨어지면 다시 모으고, 묶음 일부만 다른 그룹으로 가면 그 탭을 뺀다.
  * - 탭은 옵시디언이 재시작해도 유지하는 탭 id로 기억한다 (data.json의 tabBundles).
+ * - ③단계(디자인 10쪽): '묶음 닫기'·Folding '그룹 닫기'로 통째로 닫은 묶음은 목록(closedTabBundles, 최근 20개)에 남겨
+ *   탭 줄 ∨ 메뉴와 명령으로 다시 연다. '묶음 삭제'는 저장하지 않고 닫는다. 접힌 이름표에 마우스를 올리면 탭 목록을 보여 준다.
  * 본문 영역(가운데 + 팝아웃 창)만 쓴다. 설정 스위치 없음(사용자 결정). 데스크톱 전용.
  */
 
 export type TabBundleData = { id: string; name: string; color: BundleColor; collapsed: boolean; leaves: string[] };
-export type TabBundleSettings = { tabBundles: TabBundleData[] };
+export type TabBundleSettings = { tabBundles: TabBundleData[]; closedTabBundles: ClosedBundle[] };
 
 type Tabs = WorkspaceParent & {
 	children: WorkspaceLeaf[];
@@ -93,13 +95,20 @@ export class TabBundle {
 	private docs = new Set<Document>();
 	/**
 	 * 닫혀서 묶음에서 지운 탭 id → 그 묶음. 닫은 탭 다시 열기(Ctrl+Shift+T)로 같은 id의 탭이 돌아오면 묶음으로 되돌린다.
-	 * 옵시디언을 다시 켜면 비워진다(닫은 묶음 다시 열기는 ③단계).
+	 * 옵시디언을 다시 켜면 비워진다. 묶음을 통째로 닫은 것은 closedTabBundles에 따로 남는다.
 	 */
 	private closedLeaves = new Map<string, Omit<TabBundleData, "leaves" | "collapsed">>();
 	/** 이름·색 창에서 바꾼 이름을 창을 닫기 전에도 저장한다 (창을 연 채 옵시디언을 꺼도 남게). */
 	private saveSoon = debounce(() => { void this.save(); }, 500, true);
 	/** 닫힌 탭의 id를 지운다. 배치를 불러오는 동안에는 탭이 잠깐 없어 보일 수 있어서, 배치 변경이 1초 멈췄을 때만 한다. */
 	private pruneClosedLeaves = debounce(() => this.pruneNow(), 1000, true);
+	/** 접힌 묶음 이름표의 탭 목록 미리보기. */
+	private preview = new BundlePreview();
+	/**
+	 * 닫은 묶음을 다시 열 때 화면을 여는 통로. web tab이 웹페이지·파일을 다른 그룹으로 보내지 않게 main에서 바꿔 끼운다.
+	 * (다시 연 묶음은 닫기 전 모습 그대로 지금 그룹에 열려야 한다.)
+	 */
+	openPlain: (open: () => void) => void = open => open();
 
 	constructor(private plugin: Plugin, private settings: TabBundleSettings, private save: () => Promise<void>) {
 		if (!Platform.isDesktop) return;
@@ -192,14 +201,29 @@ export class TabBundle {
 		}));
 	}
 
+	/** 지금 보고 있는 본문 탭과 그 탭 줄. 사이드바·쌓아 보기면 null. */
+	private currentTab(): { leaf: WorkspaceLeaf; tabs: Tabs } | null {
+		const leaf = this.plugin.app.workspace.getMostRecentLeaf();
+		const tabs = leaf?.parent;
+		if (this.disposed || !leaf || !this.isMainTabs(tabs) || tabs.isStacked) return null;
+		return { leaf, tabs };
+	}
+
+	/** 명령이 다룰 탭: 보고 있는 탭이 고른 탭 중 하나면 고른 탭 전부, 아니면 보고 있는 탭 하나 (우클릭 메뉴와 같은 규칙). */
+	private commandTargets(leaf: WorkspaceLeaf, tabs: Tabs): WorkspaceLeaf[] {
+		const selection = this.selection;
+		if (selection && selection.tabs === tabs && selection.ids.has(leafId(leaf)) && selection.ids.size > 1) {
+			return tabs.children.filter(child => selection.ids.has(leafId(child)));
+		}
+		return [leaf];
+	}
+
 	/** 단축키용 명령. 기본 키는 두지 않는다 (사용자 결정). */
 	private addCommands() {
 		const activeBundle = () => {
-			const leaf = this.plugin.app.workspace.getMostRecentLeaf();
-			const tabs = leaf?.parent;
-			if (!leaf || !this.isMainTabs(tabs) || tabs.isStacked) return null;
-			const bundle = this.bundleOf(leaf);
-			return bundle ? { bundle, tabs } : null;
+			const found = this.currentTab();
+			const bundle = found && this.bundleOf(found.leaf);
+			return found && bundle ? { bundle, tabs: found.tabs } : null;
 		};
 		this.plugin.addCommand({
 			id: "tab-bundle-new-tab", name: "묶음에 새 탭 추가",
@@ -213,7 +237,60 @@ export class TabBundle {
 			id: "tab-bundle-close", name: "묶음 닫기",
 			checkCallback: checking => {
 				const found = activeBundle();
-				if (found && !checking) this.closeBundle(found.bundle, found.tabs);
+				if (found && !checking) this.closeBundle(found.bundle, found.tabs, true);
+				return !!found;
+			},
+		});
+		// ③단계 명령 6개 (디자인 10쪽). 모두 기본 키 없음.
+		this.plugin.addCommand({
+			id: "tab-bundle-reopen-closed", name: "닫은 묶음 다시 열기",
+			checkCallback: checking => {
+				const found = this.currentTab();
+				const ok = !!found && this.settings.closedTabBundles.length > 0;
+				if (ok && !checking) this.chooseClosedBundle(found.tabs);
+				return ok;
+			},
+		});
+		this.plugin.addCommand({
+			id: "tab-bundle-collapse-current", name: "지금 묶음 접기",
+			checkCallback: checking => {
+				const found = activeBundle();
+				if (found && !checking) this.toggleCollapsed(found.bundle, found.tabs);
+				return !!found;
+			},
+		});
+		this.plugin.addCommand({
+			id: "tab-bundle-toggle-collapse", name: "묶음 접기/펼치기…",
+			checkCallback: checking => {
+				const found = this.currentTab();
+				const ok = !!found && this.bundlesIn(found.tabs).length > 0;
+				if (ok && !checking) this.chooseBundleToToggle(found.tabs);
+				return ok;
+			},
+		});
+		this.plugin.addCommand({
+			id: "tab-bundle-add-to-new", name: "새 묶음에 탭 추가",
+			checkCallback: checking => {
+				const found = this.currentTab();
+				if (found && !checking) this.addToNewBundle(this.commandTargets(found.leaf, found.tabs), found.tabs);
+				return !!found;
+			},
+		});
+		this.plugin.addCommand({
+			id: "tab-bundle-remove-tab", name: "묶음에서 빼기",
+			checkCallback: checking => {
+				const found = this.currentTab();
+				const targets = found ? this.commandTargets(found.leaf, found.tabs) : [];
+				const ok = !!found && targets.some(target => this.bundleOf(target));
+				if (ok && !checking) this.removeFromBundle(targets, found.tabs);
+				return ok;
+			},
+		});
+		this.plugin.addCommand({
+			id: "tab-bundle-edit", name: "이름·색 창 열기",
+			checkCallback: checking => {
+				const found = activeBundle();
+				if (found && !checking) this.openEditor(found.bundle, found.tabs);
 				return !!found;
 			},
 		});
@@ -592,7 +669,7 @@ export class TabBundle {
 		const ids = targets.map(leafId);
 		for (const target of targets) this.detachFromBundles(target);
 		const bundle: TabBundleData = {
-			id: `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+			id: newBundleId(),
 			name: "",
 			color: nextBundleColor(this.bundles.map(other => other.color)),
 			collapsed: false,
@@ -647,6 +724,7 @@ export class TabBundle {
 
 	private toggleCollapsed(bundle: TabBundleData, tabs: Tabs) {
 		this.selection = null;
+		this.preview.hide();
 		if (bundle.collapsed) { bundle.collapsed = false; this.changed(); return; }
 		const current = tabs.children[tabs.currentTab];
 		const members = new Set(bundle.leaves);
@@ -694,11 +772,141 @@ export class TabBundle {
 		this.changed();
 	}
 
-	/** 묶음 탭을 모두 닫는다. 파일은 지우지 않는다. 마지막 탭 처리(Folding)에 걸려도 묶음이 남지 않게 먼저 묶음을 없앤다. */
-	private closeBundle(bundle: TabBundleData, tabs: Tabs) {
+	/**
+	 * 묶음 탭을 모두 닫는다. 파일은 지우지 않는다. 마지막 탭 처리(Folding)에 걸려도 묶음이 남지 않게 먼저 묶음을 없앤다.
+	 * keep이면 '묶음 닫기'라서 닫은 묶음 목록에 남기고, 아니면 '묶음 삭제'라서 남기지 않는다 (디자인 10쪽).
+	 */
+	private closeBundle(bundle: TabBundleData, tabs: Tabs, keep: boolean) {
 		const members = tabs.children.filter(leaf => bundle.leaves.includes(leafId(leaf)));
+		if (keep) this.rememberBundle(bundle, members);
 		this.ungroup(bundle);
 		for (const leaf of members) leaf.detach();
+	}
+
+	/** 닫기 직전 묶음의 이름·색과 탭마다 연 화면(파일 경로·웹 주소 등)을 닫은 묶음 목록 맨 앞에 남긴다. */
+	private rememberBundle(bundle: TabBundleData, members: WorkspaceLeaf[]) {
+		if (!members.length) return;
+		const tabs: ClosedBundleTab[] = members.map(leaf => {
+			const viewState = leaf.getViewState();
+			return { type: viewState.type, state: (viewState.state ?? {}) };
+		});
+		this.settings.closedTabBundles = rememberClosedBundle(this.settings.closedTabBundles, { id: bundle.id, name: bundle.name, color: bundle.color, closedAt: Date.now(), tabs });
+		void this.save();
+	}
+
+	/**
+	 * Folding 막대의 '그룹 닫기'로 그룹을 통째로 닫기 직전에 부른다. 묶음 탭이 모두 닫히는 묶음은 '묶음 닫기'처럼 목록에 남긴다.
+	 * 묶음 일부만 닫히면(다른 그룹에 탭이 남으면) 남기지 않는다.
+	 */
+	rememberClosingLeaves(leaves: WorkspaceLeaf[]) {
+		if (this.disposed) return;
+		const closing = new Set(leaves.map(leafId));
+		const open: WorkspaceLeaf[] = [];
+		for (const tabs of this.mainTabs()) open.push(...tabs.children);
+		for (const bundle of this.bundles) {
+			const members = open.filter(leaf => bundle.leaves.includes(leafId(leaf)));
+			if (members.length && members.every(leaf => closing.has(leafId(leaf)))) this.rememberBundle(bundle, members);
+		}
+	}
+
+	// ── 닫은 묶음 다시 열기 ──
+
+	/** 지운 문서의 탭은 다시 열지 않는다. 파일 경로가 없는 화면(새 탭, 웹 뷰어 등)은 연다. */
+	private canReopen(tab: ClosedBundleTab) {
+		const file = tab.state.file;
+		return typeof file !== "string" || !!this.plugin.app.vault.getAbstractFileByPath(file);
+	}
+
+	private forgetClosed(entry: ClosedBundle) {
+		this.settings.closedTabBundles = this.settings.closedTabBundles.filter(other => other !== entry);
+		void this.save();
+	}
+
+	/** 닫은 묶음을 tabs 탭 줄 맨 끝에 같은 이름·색 묶음으로 다시 열고 목록에서 뺀다. */
+	private reopenClosed(entry: ClosedBundle, tabs: Tabs) {
+		if (this.disposed || !tabs.parent) return;
+		this.forgetClosed(entry);
+		const usable = entry.tabs.filter(tab => this.canReopen(tab));
+		if (!usable.length) {
+			new Notice("다시 열 탭이 없어요. 묶음의 문서가 모두 지워졌거나 옮겨졌어요.");
+			return;
+		}
+		const workspace = this.plugin.app.workspace;
+		const leaves: WorkspaceLeaf[] = [];
+		this.placing++;
+		try {
+			for (const tab of usable) {
+				const leaf = workspace.createLeafInParent(tabs as unknown as WorkspaceSplit, tabs.children.length);
+				leaves.push(leaf);
+				this.openPlain(() => { void leaf.setViewState({ type: tab.type, state: tab.state, active: false }); });
+			}
+		} finally { this.placing--; }
+		// 같은 id의 묶음이 이미 있으면(닫은 탭 다시 열기로 되살아난 경우) 새 id를 쓴다.
+		const id = this.bundles.some(bundle => bundle.id === entry.id) ? newBundleId() : entry.id;
+		this.bundles.push({ id, name: entry.name, color: entry.color, collapsed: false, leaves: leaves.map(leafId) });
+		this.anchors.set(id, leafId(leaves[0]!));
+		this.changed();
+		workspace.setActiveLeaf(leaves[0]!, { focus: true });
+	}
+
+	/** 탭 줄 ∨ 메뉴에 '닫은 묶음 ▸' 하위 메뉴를 넣는다. 닫은 묶음이 없으면 넣지 않는다. 줄마다 '지우기' 버튼이 있다. */
+	addClosedBundlesMenu(menu: Menu, group: WorkspaceParent, section: string) {
+		const tabs = group;
+		const list = this.settings.closedTabBundles;
+		if (this.disposed || !list.length || !this.isMainTabs(tabs) || tabs.isStacked) return;
+		menu.addItem(item => {
+			item.setSection(section).setTitle("닫은 묶음").setIcon("history");
+			const sub = (item as MenuItem & { setSubmenu(): Menu }).setSubmenu();
+			for (const entry of list) sub.addItem(child => {
+				child.setTitle(`${entry.name || UNNAMED} · 탭 ${entry.tabs.length}`).setIcon("circle").onClick(() => this.reopenClosed(entry, tabs));
+				const parts = child as MenuItem & { iconEl?: HTMLElement; dom?: HTMLElement };
+				parts.iconEl?.style.setProperty("color", BUNDLE_COLOR_HEX[entry.color]);
+				const dom = parts.dom;
+				if (!dom) return;
+				const remove = dom.createSpan({ cls: "vt-bundle-closed-remove", attr: { "aria-label": "목록에서 지우기" } });
+				remove.createSpan({ text: "지우기" });
+				// 줄의 '다시 열기'가 함께 눌리지 않게 여기서 멈춘다.
+				remove.addEventListener("mousedown", event => event.stopPropagation());
+				remove.addEventListener("click", event => {
+					event.preventDefault();
+					event.stopPropagation();
+					this.forgetClosed(entry);
+					child.setDisabled(true);
+					dom.remove();
+				});
+			});
+		});
+	}
+
+	/** 명령 '닫은 묶음 다시 열기'의 목록 창. */
+	private chooseClosedBundle(tabs: Tabs) {
+		const choices = this.settings.closedTabBundles.map(entry => ({
+			color: BUNDLE_COLOR_HEX[entry.color],
+			title: entry.name || UNNAMED,
+			note: `탭 ${entry.tabs.length}`,
+			run: () => this.reopenClosed(entry, tabs),
+			remove: () => this.forgetClosed(entry),
+		}));
+		new ChooseBundle(this.plugin.app, activeDocument, "닫은 묶음 다시 열기", choices).open();
+	}
+
+	/** 명령 '묶음 접기/펼치기…'의 목록 창. 접힌 묶음은 보고 있을 수 없어서, 펼치기는 이렇게 고른다. */
+	private chooseBundleToToggle(tabs: Tabs) {
+		const choices = this.bundlesIn(tabs).map(({ bundle, members }) => ({
+			color: BUNDLE_COLOR_HEX[bundle.color],
+			title: bundle.name || UNNAMED,
+			note: `${bundle.collapsed ? "접힘" : "펼침"} · 탭 ${members.length}`,
+			run: () => { if (this.bundles.includes(bundle)) this.toggleCollapsed(bundle, tabs); },
+		}));
+		new ChooseBundle(this.plugin.app, activeDocument, "접거나 펼칠 묶음", choices).open();
+	}
+
+	/** 미리보기에서 탭을 누르면: 묶음을 펼치고 그 탭으로 간다. */
+	private openFromPreview(bundle: TabBundleData, leaf: WorkspaceLeaf) {
+		if (this.disposed || !this.bundles.includes(bundle)) return;
+		bundle.collapsed = false;
+		this.changed();
+		this.plugin.app.workspace.setActiveLeaf(leaf, { focus: true });
 	}
 
 	private openEditor(bundle: TabBundleData, tabs: Tabs) {
@@ -708,8 +916,9 @@ export class TabBundle {
 		this.editor = new BundleEditor(label, bundle, [...this.docs], {
 			onChange: () => { this.renderAll(); this.saveSoon(); },
 			onNewTab: () => this.newTabInBundle(bundle, tabs),
-			onCloseBundle: () => this.closeBundle(bundle, tabs),
+			onCloseBundle: () => this.closeBundle(bundle, tabs, true),
 			onUngroup: () => this.ungroup(bundle),
+			onDelete: () => this.closeBundle(bundle, tabs, false),
 			onClose: () => { this.editor = null; void this.save(); },
 		});
 	}
@@ -878,12 +1087,17 @@ export class TabBundle {
 		label.createSpan({ cls: "vt-bundle-label-text", text: bundle.name });
 		// 탭 줄의 끌기·두 번 클릭(새 탭)이 이름표에서 시작되지 않게 막는다. 이름표 자체는 끌어서 묶음을 통째로 옮긴다.
 		label.draggable = true;
-		label.addEventListener("dragstart", event => { event.stopPropagation(); this.startBundleDrag(event, bundle, tabs); });
+		label.addEventListener("dragstart", event => { event.stopPropagation(); this.preview.hide(); this.startBundleDrag(event, bundle, tabs); });
 		label.addEventListener("dragend", () => this.endBundleDrag());
-		label.addEventListener("mousedown", event => event.stopPropagation());
+		label.addEventListener("mousedown", event => { event.stopPropagation(); this.preview.hide(); });
+		// 접힌 묶음만 미리보기를 띄운다. 펼친 묶음은 탭이 이미 보인다 (사용자 결정).
+		if (bundle.collapsed) {
+			label.addEventListener("mouseenter", () => this.preview.schedule(label, bundle, () => tabs.children.filter(leaf => bundle.leaves.includes(leafId(leaf))), leaf => this.openFromPreview(bundle, leaf)));
+			label.addEventListener("mouseleave", () => this.preview.leaveSoon());
+		}
 		label.addEventListener("dblclick", event => { event.preventDefault(); event.stopPropagation(); });
 		label.addEventListener("click", event => { event.stopPropagation(); this.toggleCollapsed(bundle, tabs); });
-		label.addEventListener("contextmenu", event => { event.preventDefault(); event.stopPropagation(); this.openEditor(bundle, tabs); });
+		label.addEventListener("contextmenu", event => { event.preventDefault(); event.stopPropagation(); this.preview.hide(); this.openEditor(bundle, tabs); });
 		return label;
 	}
 
@@ -892,6 +1106,7 @@ export class TabBundle {
 		this.pruneClosedLeaves.cancel();
 		this.saveSoon.run();
 		this.editor?.close();
+		this.preview.hide();
 		for (const tabs of this.mainTabs()) {
 			this.removeLabels(tabs);
 			for (const leaf of tabs.children) {
@@ -902,7 +1117,9 @@ export class TabBundle {
 	}
 }
 
-type EditorActions = { onChange(): void; onNewTab(): void; onCloseBundle(): void; onUngroup(): void; onClose(): void };
+type EditorActions = { onChange(): void; onNewTab(): void; onCloseBundle(): void; onUngroup(): void; onDelete(): void; onClose(): void };
+
+const newBundleId = () => `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /**
  * 이름·색과 버튼이 함께 있는 창 하나 (디자인 8쪽 ④, 크롬의 편집 창). 이름과 색은 바꾸는 즉시 탭 줄에 보인다.
@@ -934,6 +1151,8 @@ class BundleEditor {
 		this.addButton("plus", "묶음에 새 탭 추가", () => this.actions.onNewTab());
 		this.addButton("x", "묶음 닫기", () => this.actions.onCloseBundle());
 		this.addButton("ungroup", "묶음 해제", () => this.actions.onUngroup());
+		// 탭을 닫고 닫은 묶음 목록에 남기지 않는다. 문서 파일은 지우지 않으므로 확인 창은 두지 않는다 (사용자 결정).
+		this.addButton("trash-2", "묶음 삭제", () => this.actions.onDelete());
 		// 창을 연 클릭이 바로 바깥 클릭으로 잡히지 않게 다음 차례부터 듣는다. 다른 창(본 창↔팝아웃)을 눌러도 닫는다.
 		window.setTimeout(() => {
 			if (this.controller.signal.aborted) return;
@@ -966,4 +1185,128 @@ class BundleEditor {
 		this.el.remove();
 		this.actions.onClose();
 	}
+}
+
+/**
+ * 접힌 묶음 이름표에 마우스를 올리면 0.5초 뒤 탭 목록을 띄운다 (디자인 10쪽).
+ * 목록 위로 마우스를 옮겨도 닫히지 않게 떠날 때는 조금 기다린다.
+ */
+class BundlePreview {
+	private el: HTMLElement | null = null;
+	private showTimer = 0;
+	private hideTimer = 0;
+	/** 타이머를 건 창. 팝아웃 창의 타이머 번호는 그 창에서만 지울 수 있다. */
+	private win: Window = window;
+
+	schedule(label: HTMLElement, bundle: TabBundleData, members: () => WorkspaceLeaf[], open: (leaf: WorkspaceLeaf) => void) {
+		this.hide();
+		const win = label.win;
+		this.win = win;
+		this.showTimer = win.setTimeout(() => { if (label.isConnected) this.show(label, bundle, members(), open); }, 500);
+	}
+
+	leaveSoon() {
+		this.win.clearTimeout(this.showTimer);
+		if (!this.el) return;
+		this.hideTimer = this.win.setTimeout(() => this.hide(), 150);
+	}
+
+	hide() {
+		this.win.clearTimeout(this.showTimer);
+		this.win.clearTimeout(this.hideTimer);
+		this.el?.remove();
+		this.el = null;
+	}
+
+	private show(label: HTMLElement, bundle: TabBundleData, members: WorkspaceLeaf[], open: (leaf: WorkspaceLeaf) => void) {
+		this.el?.remove();
+		if (!members.length) return;
+		const doc = label.ownerDocument;
+		const rect = label.getBoundingClientRect();
+		const el = doc.body.createDiv({ cls: "vt-bundle-preview" });
+		el.style.setProperty(COLOR_VAR, BUNDLE_COLOR_HEX[bundle.color]);
+		el.style.left = `${Math.max(8, Math.min(rect.left, doc.documentElement.clientWidth - 268))}px`;
+		el.style.top = `${rect.bottom + 6}px`;
+		const head = el.createDiv({ cls: "vt-bundle-preview-head" });
+		head.createSpan({ cls: "vt-bundle-preview-dot" });
+		head.createSpan({ text: `${bundle.name || UNNAMED} · 탭 ${members.length}` });
+		for (const leaf of members) {
+			const row = el.createDiv({ cls: "vt-bundle-preview-row" });
+			setIcon(row.createSpan({ cls: "vt-bundle-preview-icon" }), leaf.getIcon());
+			row.createSpan({ cls: "vt-bundle-preview-title", text: leaf.getDisplayText() });
+			row.addEventListener("click", () => { this.hide(); open(leaf); });
+		}
+		el.addEventListener("mouseenter", () => this.win.clearTimeout(this.hideTimer));
+		el.addEventListener("mouseleave", () => this.leaveSoon());
+		this.el = el;
+	}
+}
+
+type BundleChoice = { color: string; title: string; note: string; run(): void; remove?(): void };
+
+/**
+ * 명령에서 묶음을 고르는 창. ↑↓·Enter와 클릭으로 고른다.
+ * 닫기는 '취소' 버튼과 바깥 클릭으로만 하고, Esc에는 아무 동작도 걸지 않는다 (사용자 규칙).
+ */
+class ChooseBundle extends Modal {
+	private index = 0;
+	private rows: HTMLElement[] = [];
+
+	constructor(app: App, private owner: Document, private heading: string, private choices: BundleChoice[]) { super(app); }
+
+	onOpen() {
+		this.owner.body.appendChild(this.containerEl);
+		this.modalEl.addClass("vt-bundle-chooser");
+		this.titleEl.setText(this.heading);
+		this.choices.forEach((choice, index) => {
+			const row = this.contentEl.createDiv({ cls: "vt-bundle-choice" });
+			row.style.setProperty(COLOR_VAR, choice.color);
+			row.createSpan({ cls: "vt-bundle-choice-dot" });
+			row.createSpan({ cls: "vt-bundle-choice-title", text: choice.title });
+			row.createSpan({ cls: "vt-bundle-choice-note", text: choice.note });
+			if (choice.remove) {
+				const remove = row.createEl("button", { cls: "vt-bundle-choice-remove", text: "지우기", attr: { "aria-label": "목록에서 지우기" } });
+				remove.addEventListener("click", event => { event.stopPropagation(); this.remove(index); });
+			}
+			row.addEventListener("mouseenter", () => this.select(index));
+			row.addEventListener("click", () => this.pick(index));
+			this.rows.push(row);
+		});
+		const footer = this.contentEl.createDiv({ cls: "vt-bundle-chooser-footer" });
+		footer.createSpan({ text: "↑↓ 이동 · Enter 고르기" });
+		footer.createEl("button", { text: "취소" }).addEventListener("click", () => this.close());
+		this.scope.register([], "ArrowDown", () => { this.select(this.index + 1); return false; });
+		this.scope.register([], "ArrowUp", () => { this.select(this.index - 1, -1); return false; });
+		this.scope.register([], "Enter", () => { this.pick(this.index); return false; });
+		this.select(0);
+	}
+
+	/** Esc에는 새 동작을 걸지 않는다 (사용자 규칙). 기본 '닫기'도 하지 않는다. */
+	onEscapeKey() { /* 아무것도 하지 않는다 */ }
+
+	/** index부터 step 방향으로 가며 지우지 않은 첫 줄을 고른다. 끝에서는 반대쪽 끝으로 돈다. */
+	private select(index: number, step = 1) {
+		const count = this.rows.length;
+		for (let k = 0; k < count; k++) {
+			const i = (((index + step * k) % count) + count) % count;
+			if (this.rows[i]!.isConnected) { this.index = i; break; }
+		}
+		this.rows.forEach((row, i) => row.toggleClass("is-selected", i === this.index));
+	}
+
+	private pick(index: number) {
+		const choice = this.choices[index];
+		if (!choice || !this.rows[index]?.isConnected) return;
+		this.close();
+		choice.run();
+	}
+
+	private remove(index: number) {
+		this.choices[index]?.remove?.();
+		this.rows[index]?.remove();
+		if (!this.rows.some(row => row.isConnected)) { this.close(); return; }
+		this.select(index);
+	}
+
+	onClose() { this.contentEl.empty(); }
 }

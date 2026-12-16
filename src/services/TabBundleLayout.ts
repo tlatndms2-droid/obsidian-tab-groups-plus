@@ -134,3 +134,37 @@ export function selectedCloseTargets<T>(row: readonly T[], selected: ReadonlySet
 		others: row.filter(item => !selected.has(item) && !isPinned(item)),
 	};
 }
+
+/** 닫은 묶음에 남기는 탭 하나: 옵시디언 화면 종류와 그 상태(파일 경로·웹 주소 등). */
+export type ClosedBundleTab = { type: string; state: Record<string, unknown> };
+/** '묶음 닫기'로 닫은 묶음 (디자인 10쪽). 다시 열면 같은 이름·색으로 탭을 연다. */
+export type ClosedBundle = { id: string; name: string; color: BundleColor; closedAt: number; tabs: ClosedBundleTab[] };
+/** 닫은 묶음 목록에 남기는 최대 수 (사용자 결정, 12-16). */
+export const MAX_CLOSED_BUNDLES = 20;
+
+/** 방금 닫은 묶음을 목록 맨 앞에 넣는다. 같은 id가 있으면 그것을 빼고, 최대 수를 넘는 오래된 것은 버린다. */
+export function rememberClosedBundle(list: readonly ClosedBundle[], entry: ClosedBundle, max = MAX_CLOSED_BUNDLES): ClosedBundle[] {
+	return [entry, ...list.filter(other => other.id !== entry.id)].slice(0, max);
+}
+
+/** data.json의 닫은 묶음 목록을 읽는다. 예전 data.json에는 없으므로 빈 목록이 기본값이고, 모양이 맞지 않는 항목은 버린다. */
+export function parseClosedBundles(value: unknown): ClosedBundle[] {
+	if (!Array.isArray(value)) return [];
+	const list: ClosedBundle[] = [];
+	for (const item of value as Partial<ClosedBundle>[]) {
+		if (!item || typeof item.id !== "string" || !Array.isArray(item.tabs)) continue;
+		const tabs = (item.tabs as unknown[]).filter((tab): tab is ClosedBundleTab => {
+			const t = tab as Partial<ClosedBundleTab> | null;
+			return !!t && typeof t.type === "string" && !!t.state && typeof t.state === "object" && !Array.isArray(t.state);
+		});
+		if (!tabs.length) continue;
+		list.push({
+			id: item.id,
+			name: typeof item.name === "string" ? item.name : "",
+			color: isBundleColor(item.color) ? item.color : "blue",
+			closedAt: typeof item.closedAt === "number" ? item.closedAt : 0,
+			tabs,
+		});
+	}
+	return list.slice(0, MAX_CLOSED_BUNDLES);
+}

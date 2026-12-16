@@ -89,3 +89,28 @@ test("고른 탭 닫기: 고른 탭만 닫고, 다른 탭들 닫기는 고르지
   assert.deepEqual(selectedCloseTargets(row, set("a", "p2", "c"), id => pinned.has(id)), { close: ["a", "c"], others: ["b", "d"] });
   assert.deepEqual(selectedCloseTargets(["p1", "p2"], set("p1", "p2"), id => pinned.has(id)), { close: [], others: [] });
 });
+test("닫은 묶음 목록: 새 것이 맨 앞, 같은 묶음은 한 번만, 최대 개수까지", async () => {
+  const { rememberClosedBundle } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  const entry = (id, closedAt = 0) => ({ id, name: id, color: "blue", closedAt, tabs: [{ type: "markdown", state: { file: `${id}.md` } }] });
+  assert.deepEqual(rememberClosedBundle([entry("a"), entry("b")], entry("c")).map(o => o.id), ["c", "a", "b"]);
+  assert.deepEqual(rememberClosedBundle([entry("a"), entry("b")], entry("b", 5)).map(o => o.id), ["b", "a"]);
+  assert.deepEqual(rememberClosedBundle([entry("a"), entry("b"), entry("c")], entry("d"), 3).map(o => o.id), ["d", "a", "b"]);
+});
+test("닫은 묶음 목록 읽기: 모양이 틀린 항목은 버리고 빠진 값은 기본값으로", async () => {
+  const { parseClosedBundles, MAX_CLOSED_BUNDLES } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  assert.deepEqual(parseClosedBundles(undefined), []);
+  assert.deepEqual(parseClosedBundles("x"), []);
+  const parsed = parseClosedBundles([
+    { id: "a", name: "자료", color: "red", closedAt: 3, tabs: [{ type: "markdown", state: { file: "a.md" } }] },
+    { id: "b", color: "보라", tabs: [{ type: "empty", state: {} }, { type: "x" }] },
+    { id: 1, tabs: [{ type: "empty" }] },
+    { id: "c", tabs: [] },
+    { id: "d", tabs: [{ state: {} }] },
+  ]);
+  assert.deepEqual(parsed, [
+    { id: "a", name: "자료", color: "red", closedAt: 3, tabs: [{ type: "markdown", state: { file: "a.md" } }] },
+    { id: "b", name: "", color: "blue", closedAt: 0, tabs: [{ type: "empty", state: {} }] },
+  ]);
+  const many = Array.from({ length: MAX_CLOSED_BUNDLES + 5 }, (_, i) => ({ id: `x${i}`, tabs: [{ type: "empty", state: {} }] }));
+  assert.equal(parseClosedBundles(many).length, MAX_CLOSED_BUNDLES);
+});
