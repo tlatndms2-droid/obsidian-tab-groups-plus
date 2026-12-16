@@ -147,6 +147,24 @@ export function rememberClosedBundle(list: readonly ClosedBundle[], entry: Close
 	return [entry, ...list.filter(other => other.id !== entry.id)].slice(0, max);
 }
 
+/**
+ * 파일·폴더 이름이 바뀌면 닫은 묶음에 남긴 탭의 파일 경로도 새 경로로 바꾼다. 그래야 다시 열 때 지운 파일로 보고 빼지 않는다.
+ * 목록의 항목을 그 자리에서 고친다(열려 있는 메뉴·창이 같은 항목을 가리키므로). 바꾼 것이 있으면 true.
+ */
+export function renameClosedBundlePaths(list: readonly ClosedBundle[], oldPath: string, newPath: string): boolean {
+	let changed = false;
+	for (const entry of list) {
+		for (const tab of entry.tabs) {
+			const file = tab.state.file;
+			if (typeof file !== "string") continue;
+			if (file !== oldPath && !file.startsWith(`${oldPath}/`)) continue;
+			tab.state = { ...tab.state, file: newPath + file.slice(oldPath.length) };
+			changed = true;
+		}
+	}
+	return changed;
+}
+
 /** data.json의 닫은 묶음 목록을 읽는다. 예전 data.json에는 없으므로 빈 목록이 기본값이고, 모양이 맞지 않는 항목은 버린다. */
 export function parseClosedBundles(value: unknown): ClosedBundle[] {
 	if (!Array.isArray(value)) return [];

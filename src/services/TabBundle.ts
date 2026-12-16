@@ -1,6 +1,6 @@
 import { App, Menu, MenuItem, Modal, Notice, Platform, Plugin, Workspace, WorkspaceLeaf, WorkspaceParent, WorkspaceSplit, WorkspaceTabs, debounce, setIcon } from "obsidian";
 import { around } from "monkey-around";
-import { BUNDLE_COLORS, BundleColor, ClosedBundle, ClosedBundleTab, bundleAfterDrop, contiguousOrder, gatherOrder, homeGroup, moveRunTo, nearestOutside, nextBundleColor, placeAfter, rangeBetween, rememberClosedBundle, selectedCloseTargets } from "./TabBundleLayout";
+import { BUNDLE_COLORS, BundleColor, ClosedBundle, ClosedBundleTab, bundleAfterDrop, contiguousOrder, gatherOrder, homeGroup, moveRunTo, nearestOutside, nextBundleColor, placeAfter, rangeBetween, rememberClosedBundle, renameClosedBundlePaths, selectedCloseTargets } from "./TabBundleLayout";
 
 /*
  * 크롬식 탭 묶음 (기능 4 ①단계, 디자인 8·9쪽): 한 그룹(탭 줄) 안에서 탭 몇 개에 색과 이름을 붙여 묶는다.
@@ -98,6 +98,8 @@ export class TabBundle {
 	 * 옵시디언을 다시 켜면 비워진다. 묶음을 통째로 닫은 것은 closedTabBundles에 따로 남는다.
 	 */
 	private closedLeaves = new Map<string, Omit<TabBundleData, "leaves" | "collapsed">>();
+	/** 닫은 묶음마다 닫기 전 탭 id. 다시 열면 닫은 탭 다시 열기(Ctrl+Shift+T)가 같은 탭을 또 열지 않게 그 기억을 지우는 데 쓴다. */
+	private closedBundleLeaves = new WeakMap<ClosedBundle, string[]>();
 	/** 이름·색 창에서 바꾼 이름을 창을 닫기 전에도 저장한다 (창을 연 채 옵시디언을 꺼도 남게). */
 	private saveSoon = debounce(() => { void this.save(); }, 500, true);
 	/** 닫힌 탭의 id를 지운다. 배치를 불러오는 동안에는 탭이 잠깐 없어 보일 수 있어서, 배치 변경이 1초 멈췄을 때만 한다. */
@@ -120,6 +122,10 @@ export class TabBundle {
 		plugin.registerEvent(workspace.on("window-open", (_win, win) => this.listenForTabClicks(win.document)));
 		plugin.registerEvent(workspace.on("window-close", (_win, win) => { this.docs.delete(win.document); }));
 		plugin.registerEvent(workspace.on("layout-change", () => { this.tidy(); this.pruneClosedLeaves(); }));
+		// 닫은 뒤 이름을 바꾸거나 옮긴 파일도 다시 열 수 있게 저장한 경로를 함께 고친다.
+		plugin.registerEvent(plugin.app.vault.on("rename", (file, oldPath) => {
+			if (renameClosedBundlePaths(this.settings.closedTabBundles, oldPath, file.path)) void this.save();
+		}));
 		workspace.onLayoutReady(() => {
 			workspace.iterateAllLeaves(leaf => { this.seenLeaves.add(leaf); });
 			// 플러그인을 켜거나 다시 불러올 때 이미 열려 있던 팝아웃 창도 듣는다.
@@ -790,7 +796,9 @@ export class TabBundle {
 			const viewState = leaf.getViewState();
 			return { type: viewState.type, state: (viewState.state ?? {}) };
 		});
-		this.settings.closedTabBundles = rememberClosedBundle(this.settings.closedTabBundles, { id: bundle.id, name: bundle.name, color: bundle.color, closedAt: Date.now(), tabs });
+		const entry: ClosedBundle = { id: bundle.id, name: bundle.name, color: bundle.color, closedAt: Date.now(), tabs };
+		this.closedBundleLeaves.set(entry, members.map(leafId));
+		this.settings.closedTabBundles = rememberClosedBundle(this.settings.closedTabBundles, entry);
 		void this.save();
 	}
 
@@ -826,6 +834,7 @@ export class TabBundle {
 	private reopenClosed(entry: ClosedBundle, tabs: Tabs) {
 		if (this.disposed || !tabs.parent) return;
 		this.forgetClosed(entry);
+		this.forgetUndoOf(entry);
 		const usable = entry.tabs.filter(tab => this.canReopen(tab));
 		if (!usable.length) {
 			new Notice("다시 열 탭이 없어요. 묶음의 문서가 모두 지워졌거나 옮겨졌어요.");
@@ -849,6 +858,21 @@ export class TabBundle {
 		workspace.setActiveLeaf(leaves[0]!, { focus: true });
 	}
 
+	/**
+	 * 다시 연 묶음의 옛 탭을 닫은 탭 다시 열기(Ctrl+Shift+T)가 또 열지 않게, 옵시디언의 닫은 탭 기억과 묶음 복원 기억에서 뺀다.
+	 * 그대로 두면 같은 문서 탭이 둘이 된다. 옵시디언 내부 목록(undoHistory)이라 없으면 건너뛴다.
+	 */
+	private forgetUndoOf(entry: ClosedBundle) {
+		const ids = new Set(this.closedBundleLeaves.get(entry) ?? []);
+		this.closedBundleLeaves.delete(entry);
+		if (!ids.size) return;
+		for (const id of ids) this.closedLeaves.delete(id);
+		const workspace = this.plugin.app.workspace as unknown as { undoHistory?: { leafId?: string }[] };
+		const history = workspace.undoHistory;
+		if (!Array.isArray(history)) return;
+		for (let i = history.length - 1; i >= 0; i--) if (ids.has(history[i]?.leafId ?? "")) history.splice(i, 1);
+	}
+
 	/** 탭 줄 ∨ 메뉴에 '닫은 묶음 ▸' 하위 메뉴를 넣는다. 닫은 묶음이 없으면 넣지 않는다. 줄마다 '지우기' 버튼이 있다. */
 	addClosedBundlesMenu(menu: Menu, group: WorkspaceParent, section: string) {
 		const tabs = group;
@@ -857,6 +881,7 @@ export class TabBundle {
 		menu.addItem(item => {
 			item.setSection(section).setTitle("닫은 묶음").setIcon("history");
 			const sub = (item as MenuItem & { setSubmenu(): Menu }).setSubmenu();
+			let shown = list.length;
 			for (const entry of list) sub.addItem(child => {
 				child.setTitle(`${entry.name || UNNAMED} · 탭 ${entry.tabs.length}`).setIcon("circle").onClick(() => this.reopenClosed(entry, tabs));
 				const parts = child as MenuItem & { iconEl?: HTMLElement; dom?: HTMLElement };
@@ -873,6 +898,11 @@ export class TabBundle {
 					this.forgetClosed(entry);
 					child.setDisabled(true);
 					dom.remove();
+					// 마지막 줄까지 지우면 빈 하위 메뉴를 닫고 '닫은 묶음' 줄도 감춘다 (닫은 묶음이 없을 때처럼).
+					if (--shown > 0) return;
+					sub.hide();
+					item.setDisabled(true);
+					(item as MenuItem & { dom?: HTMLElement }).dom?.hide();
 				});
 			});
 		});
@@ -1269,16 +1299,35 @@ class ChooseBundle extends Modal {
 				remove.addEventListener("click", event => { event.stopPropagation(); this.remove(index); });
 			}
 			row.addEventListener("mouseenter", () => this.select(index));
+			// Tab으로 줄의 '지우기'에 초점이 가면 선택 표시도 그 줄로 옮겨, Enter가 지우는 줄이 눈에 보이게 한다.
+			row.addEventListener("focusin", () => this.select(index));
 			row.addEventListener("click", () => this.pick(index));
 			this.rows.push(row);
 		});
 		const footer = this.contentEl.createDiv({ cls: "vt-bundle-chooser-footer" });
 		footer.createSpan({ text: "↑↓ 이동 · Enter 고르기" });
 		footer.createEl("button", { text: "취소" }).addEventListener("click", () => this.close());
-		this.scope.register([], "ArrowDown", () => { this.select(this.index + 1); return false; });
-		this.scope.register([], "ArrowUp", () => { this.select(this.index - 1, -1); return false; });
-		this.scope.register([], "Enter", () => { this.pick(this.index); return false; });
+		this.scope.register([], "ArrowDown", () => { this.select(this.index + 1); this.reveal(); return false; });
+		this.scope.register([], "ArrowUp", () => { this.select(this.index - 1, -1); this.reveal(); return false; });
+		// '취소'·'지우기' 버튼에 초점이 있으면 Enter는 그 버튼을 누른다(브라우저 기본 동작). 그 밖에는 고른 줄을 연다.
+		this.scope.register([], "Enter", () => {
+			if (this.owner.activeElement?.tagName === "BUTTON" && this.modalEl.contains(this.owner.activeElement)) return true;
+			this.pick(this.index);
+			return false;
+		});
 		this.select(0);
+	}
+
+	/** 옵시디언은 창을 열면 첫 버튼(첫 줄의 '지우기' 등)에 초점을 준다. 그대로 두면 Enter가 그 버튼을 누르므로 초점을 푼다. */
+	open() {
+		super.open();
+		this.blurOutside(null);
+	}
+
+	/** 창 안의 버튼에 있는 초점을 푼다. keep 안의 초점은 둔다. 사용자가 Tab으로 옮긴 버튼에서만 Enter가 버튼을 누르게 하려는 것. */
+	private blurOutside(keep: HTMLElement | null) {
+		const focused = this.owner.activeElement as HTMLElement | null;
+		if (focused && focused !== this.owner.body && this.modalEl.contains(focused) && !keep?.contains(focused)) focused.blur();
 	}
 
 	/** Esc에는 새 동작을 걸지 않는다 (사용자 규칙). 기본 '닫기'도 하지 않는다. */
@@ -1292,6 +1341,13 @@ class ChooseBundle extends Modal {
 			if (this.rows[i]!.isConnected) { this.index = i; break; }
 		}
 		this.rows.forEach((row, i) => row.toggleClass("is-selected", i === this.index));
+		// 다른 줄을 고르면 그 전 줄 버튼에 남은 초점을 풀어, Enter가 고른 줄이 아닌 다른 줄을 지우지 않게 한다.
+		this.blurOutside(this.rows[this.index] ?? null);
+	}
+
+	/** 키로 옮긴 줄이 창 밖에 있으면 보이도록 스크롤한다 (목록이 길어 창이 화면보다 길 때). 마우스로 고를 때는 움직이지 않는다. */
+	private reveal() {
+		this.rows[this.index]?.scrollIntoView({ block: "nearest" });
 	}
 
 	private pick(index: number) {

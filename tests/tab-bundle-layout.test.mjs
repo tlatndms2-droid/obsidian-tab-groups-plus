@@ -114,3 +114,22 @@ test("닫은 묶음 목록 읽기: 모양이 틀린 항목은 버리고 빠진 �
   const many = Array.from({ length: MAX_CLOSED_BUNDLES + 5 }, (_, i) => ({ id: `x${i}`, tabs: [{ type: "empty", state: {} }] }));
   assert.equal(parseClosedBundles(many).length, MAX_CLOSED_BUNDLES);
 });
+test("닫은 묶음 경로 고치기: 이름 바꾼 파일과 옮긴 폴더 안의 파일 경로를 새 경로로 바꾼다", async () => {
+  const { renameClosedBundlePaths } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  const list = [
+    { id: "a", name: "", color: "blue", closedAt: 0, tabs: [
+      { type: "markdown", state: { file: "노트/b.md", mode: "source" } },
+      { type: "markdown", state: { file: "노트/bb.md" } },
+      { type: "webviewer", state: { url: "https://example.com" } },
+    ] },
+    { id: "c", name: "", color: "red", closedAt: 0, tabs: [{ type: "pdf", state: { file: "노트/b.md.pdf" } }, { type: "markdown", state: { file: "노트2/x.md" } }] },
+  ];
+  assert.equal(renameClosedBundlePaths(list, "노트/b.md", "노트/새이름.md"), true);
+  assert.deepEqual(list[0].tabs[0].state, { file: "노트/새이름.md", mode: "source" });
+  assert.equal(list[0].tabs[1].state.file, "노트/bb.md");
+  assert.equal(list[1].tabs[0].state.file, "노트/b.md.pdf");
+  // 폴더 이름을 바꾸면 그 안의 파일만 바뀌고, 이름이 비슷한 다른 폴더는 그대로다.
+  assert.equal(renameClosedBundlePaths(list, "노트", "보관"), true);
+  assert.deepEqual(list.flatMap(e => e.tabs.map(t => t.state.file ?? t.state.url)), ["보관/새이름.md", "보관/bb.md", "https://example.com", "보관/b.md.pdf", "노트2/x.md"]);
+  assert.equal(renameClosedBundlePaths(list, "없는.md", "다른.md"), false);
+});
