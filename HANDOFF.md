@@ -68,7 +68,7 @@ Updated: 2026-12-16 (Asia/Seoul)
 
 ### 함께 보면 좋은 아티팩트 (claude.ai 계정에 저장, 링크로 열기)
 - 디자인 페이지(UI/UX 명세 12쪽, 가장 최신 기획, 12-16 custom.30 반영. 5쪽 = 마지막 새 탭 닫기, 6·7쪽 = web tab, 8·9쪽 = 크롬식 탭 묶음(12-15 크롬 조사 반영), 10쪽 = 보이지 않으면 재생 멈추기, 11쪽 = 지정 사이트 명령어화, 12쪽 = 설정 화면): https://claude.ai/artifact/NBBddGXidCb36FvB8mxA9p
-- Vertical Tabs 상황판(화이트보드): https://claude.ai/artifact/JmV8HRAUbWPTUfxS915GTr
+- Tab Groups Plus 상황판(화이트보드, 예전 이름 Vertical Tabs 상황판): https://claude.ai/artifact/JmV8HRAUbWPTUfxS915GTr
 - 정리 문서(12-14 이후 결정은 미반영, 예전 기록): https://claude.ai/artifact/K7dBdoGj7wGsn9tJRGyKdU
 - 프로젝트 지침 보드: https://claude.ai/artifact/UYeuYaUDnz6hCaZipYBEx1
 - 탭 묶음 ①단계 시연 체크리스트(37개 항목, 동작 그림): https://claude.ai/artifact/89XMHM1rDGGKEQJHVJAjyH
