@@ -1299,6 +1299,8 @@ class ChooseBundle extends Modal {
 				remove.addEventListener("click", event => { event.stopPropagation(); this.remove(index); });
 			}
 			row.addEventListener("mouseenter", () => this.select(index));
+			// Tab으로 줄의 '지우기'에 초점이 가면 선택 표시도 그 줄로 옮겨, Enter가 지우는 줄이 눈에 보이게 한다.
+			row.addEventListener("focusin", () => this.select(index));
 			row.addEventListener("click", () => this.pick(index));
 			this.rows.push(row);
 		});
@@ -1316,6 +1318,18 @@ class ChooseBundle extends Modal {
 		this.select(0);
 	}
 
+	/** 옵시디언은 창을 열면 첫 버튼(첫 줄의 '지우기' 등)에 초점을 준다. 그대로 두면 Enter가 그 버튼을 누르므로 초점을 푼다. */
+	open() {
+		super.open();
+		this.blurOutside(null);
+	}
+
+	/** 창 안의 버튼에 있는 초점을 푼다. keep 안의 초점은 둔다. 사용자가 Tab으로 옮긴 버튼에서만 Enter가 버튼을 누르게 하려는 것. */
+	private blurOutside(keep: HTMLElement | null) {
+		const focused = this.owner.activeElement as HTMLElement | null;
+		if (focused && focused !== this.owner.body && this.modalEl.contains(focused) && !keep?.contains(focused)) focused.blur();
+	}
+
 	/** Esc에는 새 동작을 걸지 않는다 (사용자 규칙). 기본 '닫기'도 하지 않는다. */
 	onEscapeKey() { /* 아무것도 하지 않는다 */ }
 
@@ -1327,6 +1341,8 @@ class ChooseBundle extends Modal {
 			if (this.rows[i]!.isConnected) { this.index = i; break; }
 		}
 		this.rows.forEach((row, i) => row.toggleClass("is-selected", i === this.index));
+		// 다른 줄을 고르면 그 전 줄 버튼에 남은 초점을 풀어, Enter가 고른 줄이 아닌 다른 줄을 지우지 않게 한다.
+		this.blurOutside(this.rows[this.index] ?? null);
 	}
 
 	/** 키로 옮긴 줄이 창 밖에 있으면 보이도록 스크롤한다 (목록이 길어 창이 화면보다 길 때). 마우스로 고를 때는 움직이지 않는다. */
