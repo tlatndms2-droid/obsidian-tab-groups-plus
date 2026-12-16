@@ -6,6 +6,7 @@ import { foldingRoots, foldingWidths } from "./FoldingLayout";
 import { BarDirectionKeys, Direction, addNewGroupItem, openEmptyGroup } from "./NewGroup";
 import { groupTabDisplay } from "./GroupTabDisplay";
 import type { WebTab } from "./WebTab";
+import { pauseGroupMedia } from "./PauseHiddenMedia";
 
 type Node = Omit<WorkspaceParent, "children" | "type"> & {
 	type: string;
@@ -310,6 +311,8 @@ export class FoldingTabGroups {
 			if (bundle.node.containerEl.hasClass("vt-fold-collapsed") !== collapsed) {
 				bundle.node.containerEl.toggleClass("vt-fold-collapsed", collapsed);
 				geometryChanged = true;
+				// 접혀서 웹 뷰어 화면이 안 보이게 되면 영상을 일시정지한다(보이지 않으면 재생 멈추기).
+				if (collapsed) for (const group of bundle.groups) pauseGroupMedia(group);
 			}
 			if (bundle.bar.getAttribute("aria-expanded") !== String(!collapsed)) bundle.bar.setAttribute("aria-expanded", String(!collapsed));
 			// Obsidian's toggleClass uses add/remove even for unchanged values.

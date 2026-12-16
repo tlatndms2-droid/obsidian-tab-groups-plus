@@ -9,6 +9,7 @@ import { WEB_TAB_ICON, WebTab } from "./services/WebTab";
 import { TabBundle, TabBundleData } from "./services/TabBundle";
 import { isBundleColor } from "./services/TabBundleLayout";
 import { registerWebViewFavicon } from "./services/WebViewFavicon";
+import { registerPauseHiddenMedia } from "./services/PauseHiddenMedia";
 
 interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string; tabBundles: TabBundleData[]; }
 export default class FoldingZenPlugin extends Plugin {
@@ -51,6 +52,8 @@ export default class FoldingZenPlugin extends Plugin {
    this.tabBundle = new TabBundle(this, this.settings, () => this.saveSettings());
    // 웹 뷰어는 데스크톱에만 있다. 탭을 고정·이동해도 사이트 로고가 지구본으로 바뀌지 않게 한다.
    registerWebViewFavicon(this);
+   // 같은 그룹에서 다른 탭을 골라 웹 뷰어가 가려지면 영상을 일시정지한다. 그룹 접기는 Folding에서 처리한다.
+   registerPauseHiddenMedia(this);
   }
   this.addCommand({ id: "toggle-zen-mode", name: "Toggle zen mode", callback: () => { void this.toggleZen(); } });
   // '오른쪽'은 예전 명령 id(new-group-right)를 그대로 써서, 걸어 둔 단축키가 이어지게 한다.
