@@ -8,6 +8,7 @@ import { AlwaysNewTab } from "./services/AlwaysNewTab";
 import { WEB_TAB_ICON, WebTab } from "./services/WebTab";
 import { TabBundle, TabBundleData } from "./services/TabBundle";
 import { isBundleColor } from "./services/TabBundleLayout";
+import { registerWebViewFavicon } from "./services/WebViewFavicon";
 
 interface Settings { foldingAnimation: boolean; zenMode: boolean; showActiveTabsInZenMode: boolean; alwaysOpenInNewTab: boolean; webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string; tabBundles: TabBundleData[]; }
 export default class FoldingZenPlugin extends Plugin {
@@ -48,6 +49,8 @@ export default class FoldingZenPlugin extends Plugin {
    // 항상 새 탭으로 열기: 설정값을 매번 읽으므로 켜고 끄면 바로 적용된다.
    this.alwaysNewTab = new AlwaysNewTab(this, () => this.settings.alwaysOpenInNewTab);
    this.tabBundle = new TabBundle(this, this.settings, () => this.saveSettings());
+   // 웹 뷰어는 데스크톱에만 있다. 탭을 고정·이동해도 사이트 로고가 지구본으로 바뀌지 않게 한다.
+   registerWebViewFavicon(this);
   }
   this.addCommand({ id: "toggle-zen-mode", name: "Toggle zen mode", callback: () => { void this.toggleZen(); } });
   // '오른쪽'은 예전 명령 id(new-group-right)를 그대로 써서, 걸어 둔 단축키가 이어지게 한다.
