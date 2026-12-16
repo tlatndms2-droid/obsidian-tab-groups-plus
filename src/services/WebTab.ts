@@ -2,6 +2,7 @@ import { App, Menu, MenuItem, Modal, Platform, Plugin, ViewState, Workspace, Wor
 import { around } from "monkey-around";
 import { groupNames } from "./GroupNames";
 import { groupTabDisplay } from "./GroupTabDisplay";
+import { tabToReshow } from "./FreshLeafLayout";
 
 /*
  * web tab: 사용자가 지정한 그룹(여러 개 가능)에 웹 뷰어 웹페이지를 모아 연다.
@@ -25,13 +26,16 @@ const COLOR_VAR = "--vt-web-tab-color";
 
 /** webTabColor: 막대·표시 색. 빈 문자열이면 테마 강조색을 쓴다. */
 export type WebTabSettings = { webTabEnabled: boolean; webTabGroups: string[]; webTabColor: string };
-type Group = WorkspaceParent & { id: string; tabHeaderContainerEl?: HTMLElement };
+type Group = WorkspaceParent & { id: string; tabHeaderContainerEl?: HTMLElement; selectTab?(leaf: WorkspaceLeaf): void };
 type TabsPrototype = { insertChild(index: number, child: unknown): void };
 type WebViewerPlugin = { enabled?: boolean; instance?: { localOptions?: { homepage?: string } } };
 
 export class WebTab {
-	/** getLeaf가 방금 새로 만든 탭. 웹페이지를 web tab 그룹으로 옮기면 이 탭은 닫는다. 한 번 쓰면 표시를 지운다. */
-	private freshLeaves = new WeakSet<WorkspaceLeaf>();
+	/**
+	 * getLeaf가 방금 새로 만든 탭 → 그 탭이 생기기 전에 같은 그룹에서 보이던 탭. 웹페이지를 web tab 그룹으로 옮기면 새 탭은 닫고,
+	 * 그룹에는 원래 보이던 탭을 다시 보여 준다. 한 번 쓰면 표시를 지운다.
+	 */
+	private freshLeaves = new WeakMap<WorkspaceLeaf, WorkspaceLeaf | undefined>();
 	private badges = new Set<HTMLElement>();
 	/** 한 번이라도 본 탭. 처음 보는 탭이 web tab 그룹에 들어오면 새 탭으로 보고 기본 페이지를 연다 (옮겨 온 탭은 제외). */
 	private seenLeaves = new WeakSet<WorkspaceLeaf>();
@@ -207,9 +211,14 @@ export class WebTab {
 				return function (this: Workspace, ...args: unknown[]) {
 					if (!self.enabled || !self.settings.webTabGroups.length) return old.apply(this, args);
 					const before = new Set<WorkspaceLeaf>();
-					this.iterateAllLeaves(leaf => { before.add(leaf); });
+					const shown = new Map<Group, WorkspaceLeaf | undefined>();
+					this.iterateAllLeaves(leaf => {
+						before.add(leaf);
+						const group = leaf.parent as Group | null;
+						if (group && !shown.has(group)) shown.set(group, WebTab.selectedLeaf(group));
+					});
 					const leaf = old.apply(this, args);
-					if (leaf && !before.has(leaf)) self.freshLeaves.add(leaf);
+					if (leaf && !before.has(leaf)) self.freshLeaves.set(leaf, shown.get(leaf.parent));
 					return leaf;
 				};
 			},
@@ -239,20 +248,36 @@ export class WebTab {
 
 	/** 웹페이지를 web tab 그룹에 연다. 이 웹페이지를 열려고 만든 탭은 닫는다. */
 	private async redirect(source: WorkspaceLeaf, viewState: ViewState, eState?: unknown) {
-		const fresh = this.freshLeaves.delete(source);
+		const { fresh, previous } = this.takeFresh(source);
 		const groups = this.webTabGroups();
 		const target = groups.length === 1 ? groups[0]! : await this.choose(groups);
 		// 같은 그룹에 다른 탭이 있는 빈 탭도 닫는다 (빈 그룹 하나만 남은 경우는 둔다).
 		const disposable = fresh || (source.view?.getViewType() === "empty" && (source.parent?.children.length ?? 0) > 1);
 		if (!target || !target.children.length) {
 			// 팝업에서 취소하면 열지 않는다. 열려고 새로 만든 탭만 치운다.
-			if (fresh) source.detach();
+			if (fresh) this.discard(source, previous);
 			return;
 		}
 		const current = WebTab.selectedLeaf(target);
 		const dest = current?.view?.getViewType() === "empty" ? current : this.plugin.app.workspace.createLeafInParent(target as unknown as WorkspaceSplit, target.children.length);
-		if (disposable && source !== dest) source.detach();
+		if (disposable && source !== dest) this.discard(source, previous);
 		await dest.setViewState(viewState, eState);
+	}
+
+	/** 새로 만든 탭인지와 그 탭이 생기기 전에 그 그룹에서 보이던 탭을 꺼내고 표시를 지운다. */
+	private takeFresh(source: WorkspaceLeaf) {
+		const fresh = this.freshLeaves.has(source);
+		const previous = this.freshLeaves.get(source);
+		this.freshLeaves.delete(source);
+		return { fresh, previous };
+	}
+
+	/** 열려고 만든 탭을 닫는다. 그 탭이 보이고 있었으면 옆 탭이 아니라 그 전에 보이던 탭을 다시 보여 준다. */
+	private discard(source: WorkspaceLeaf, previous: WorkspaceLeaf | undefined) {
+		const group = source.parent as Group | null;
+		const reshow = group ? tabToReshow(group.children, group.currentTab ?? 0, source, previous) : undefined;
+		source.detach();
+		if (reshow && group?.children.includes(reshow)) group.selectTab?.(reshow);
 	}
 
 	private onLeafInserted(group: Group, leaf: WorkspaceLeaf) {
@@ -286,14 +311,14 @@ export class WebTab {
 	/** web tab 그룹에서 연 파일을 가장 최근 문서 그룹에 새 탭으로 연다. 문서 그룹이 없으면 오른쪽에 새 그룹을 만든다. */
 	private async moveToDocument(source: WorkspaceLeaf, viewState: ViewState, eState?: unknown) {
 		const workspace = this.plugin.app.workspace;
-		const fresh = this.freshLeaves.delete(source);
+		const { fresh, previous } = this.takeFresh(source);
 		const disposable = fresh || (source.view?.getViewType() === "empty" && (source.parent?.children.length ?? 0) > 1);
 		const target = this.documentGroup();
 		const dest = target
 			? workspace.createLeafInParent(target as unknown as WorkspaceSplit, target.children.length)
 			: workspace.createLeafBySplit(source, "vertical", false);
 		// 보고 있던 웹페이지는 그대로 둔다. 파일을 열려고 새로 만든 탭만 닫는다.
-		if (disposable) source.detach();
+		if (disposable) this.discard(source, previous);
 		await dest.setViewState(viewState, eState);
 		if (viewState.active !== false) workspace.setActiveLeaf(dest, { focus: true });
 	}
